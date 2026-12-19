@@ -23,7 +23,9 @@ function boolEnv(name, def) {
 
 function iceServersEnv() {
   const raw = process.env.ICE_SERVERS;
-  if (!raw) return [];
+  // Default: a public STUN server so voice also connects over the internet (a LAN works with or without it).
+  // Set ICE_SERVERS='[]' for a fully offline LAN.
+  if (!raw) return [{ urls: 'stun:stun.l.google.com:19302' }];
   try {
     const v = JSON.parse(raw);
     if (Array.isArray(v)) return v;

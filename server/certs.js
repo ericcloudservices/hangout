@@ -22,7 +22,7 @@ function wantedNames() {
   const dns = new Set(['localhost']);
   if (host) {
     dns.add(host);
-    if (!host.includes('.')) dns.add(`${host}.local`);
+    dns.add(`${host.split('.')[0]}.local`);   // mDNS/Bonjour name, e.g. my-laptop.local
   }
   const ips = new Set(['127.0.0.1', ...lanIPv4s().map((x) => x.address)]);
   return { dns: [...dns].sort(), ips: [...ips].sort() };

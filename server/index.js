@@ -118,7 +118,7 @@ function printUrls(proto, port) {
     const note = /^(docker|br-|veth|virbr)/.test(ifname) ? '  (virtual interface)' : (/^100\./.test(address) || /tailscale/.test(ifname) ? '  (Tailscale)' : '');
     console.log(`  │    ${proto}://${address}${portPart}   [${ifname}]${note}`);
   }
-  console.log(`  │    ${proto}://${os.hostname()}.local${portPart}   (mDNS, if your network supports it)`);
+  console.log(`  │    ${proto}://${os.hostname().split('.')[0]}.local${portPart}   (mDNS, if your network supports it)`);
   console.log(`  │    ${proto}://localhost${portPart}   (this machine)`);
   console.log('  │');
   if (proto === 'https') {

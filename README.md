@@ -133,7 +133,7 @@ The server is meant for a LAN. To invite friends who aren't on your Wi-Fi:
 | `TLS_CERT`, `TLS_KEY` | *(unset)* | Paths to your own certificate and key, used instead of the self-signed one |
 | `MAX_PLAYERS` | `32` | Room size (voice is a peer-to-peer mesh, so roughly 10 talking players is the practical limit) |
 | `MAX_UPLOAD_MB` | `100` | Upload size limit |
-| `ICE_SERVERS` | `[]` | JSON array of WebRTC ICE servers (STUN/TURN). A LAN needs none |
+| `ICE_SERVERS` | Google public STUN | JSON array of WebRTC ICE servers (STUN/TURN). A LAN needs none (`'[]'`); internet play needs STUN, and TURN for strict NATs |
 | `UPLOADS_DIR`, `DATA_DIR`, `CERTS_DIR` | `./uploads`, `./data`, `./certs` | Storage locations |
 
 With the systemd service, put overrides in `/etc/default/hangoutvr` (one `KEY=value` per line), then
