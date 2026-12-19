@@ -1,0 +1,701 @@
+// main.js — HangoutVR client: renderer, game loop, movement, camera, networking glue.
+import * as THREE from 'three';
+import { Avatar } from './avatar.js';
+import { World } from './world.js';
+import { Voice } from './voice.js';
+import { Net } from './net.js';
+import { Controls } from './controls.js';
+import { UI, fetchAssets } from './ui.js';
+
+// ---------- constants ----------
+const WALK = 3, RUN = 6, JUMP_V = 7, GRAVITY = -20;
+const STEP_UP = 0.5, RADIUS = 0.35, EYE = 1.6;
+const KNEE = STEP_UP + 0.05, CHEST = 1.2;
+const NET_HZ = 15;
+const LS = { name: 'hvr.name', color: 'hvr.color', avatar: 'hvr.avatar', mic: 'hvr.mic', micDevice: 'hvr.micDevice', fp: 'hvr.firstPerson' };
+
+const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
+const round2 = (n) => Math.round(n * 100) / 100;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const isLocalHost = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
+const insecure = location.protocol === 'http:' && !isLocalHost;
+const httpsUrl = `https://${location.hostname}:8443${location.pathname}`;
+
+// ---------- renderer / scene ----------
+const container = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+container.appendChild(renderer.domElement);
+renderer.domElement.tabIndex = 0;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 500);
+camera.position.set(0, 3, 8);
+scene.add(camera);
+
+const world = new World(scene);
+let lastFrameT = performance.now();
+
+// ---------- state ----------
+const me = {
+  id: null,
+  name: lsGet(LS.name, ''),
+  color: lsGet(LS.color, ['#4fa3ff','#ff6b6b','#ffd166','#06d6a0','#b388ff','#ff9f1c','#2ec4b6','#f15bb5'][Math.floor(Math.random()*8)]),
+  avatar: lsGet(LS.avatar, null) || null,
+  pos: new THREE.Vector3(0, 0, 0),
+  velY: 0,
+  onGround: false,
+  facing: 0,
+  moving: false,
+};
+let localAvatar = null;
+let joined = false;
+let welcomed = false;
+let firstPerson = lsGet(LS.fp) === '1';
+let currentMap = undefined;   // undefined = nothing loaded yet; null = default map
+let mapLoadSeq = 0;
+let mapReady = false;
+let voice = null;
+const remotes = new Map();    // id -> { avatar, peer }
+
+// ---------- UI / controls ----------
+const ui = new UI({
+  onChat: (text) => { if (!net.send({ t: 'chat', text })) ui.toast('Not connected', 'warn'); },
+  onMicToggle: () => micToggle(),
+  onMicMute: () => micMuteKey(),
+  onMicDevice: (id) => micDevice(id),
+  onUseAvatar: (url) => useAvatar(url),
+  onSetMap: (url) => {
+    if (!net.send({ t: 'setMap', url: url || null })) ui.toast('Not connected', 'warn');
+    else ui.toggleUpload(false);
+  },
+  onToggleView: () => toggleView(),
+});
+
+const controls = new Controls(renderer.domElement, {
+  onToggleView: () => toggleView(),
+  onToggleHelp: () => ui.toggleHelp(),
+});
+
+function toggleView() {
+  firstPerson = !firstPerson;
+  lsSet(LS.fp, firstPerson ? '1' : '0');
+  if (localAvatar) localAvatar.setVisible(!(firstPerson || isXR()));
+  ui.toast(firstPerson ? 'First person' : 'Third person', 'info', 1200);
+}
+
+// ---------- networking ----------
+const net = new Net();
+
+net.on('status', ({ state }) => ui.setConnection(state));
+net.on('ping', ({ ms }) => ui.setPing(ms));
+
+net.on('open', () => {
+  sendHello();
+});
+
+net.on('close', () => {
+  // Rebuild cleanly on reconnect: drop all remote players and voice peers.
+  welcomed = false;
+  clearRemotes();
+  ui.clearPlayers();
+});
+
+function sendHello() {
+  net.send({ t: 'hello', name: me.name, color: me.color, avatar: me.avatar || null });
+}
+
+net.on('welcome', async (msg) => {
+  clearRemotes();
+  me.id = String(msg.id);
+  ui.setMyId(me.id);
+  ui.clearPlayers();
+  safe(() => voice?.setMyId(me.id));
+  ui.upsertPlayer({ id: me.id, name: me.name, color: me.color });
+  for (const peer of Array.isArray(msg.peers) ? msg.peers : []) {
+    if (peer && peer.id != null && String(peer.id) !== me.id) addRemote(peer);
+  }
+  const map = msg.map || null;
+  const firstWelcome = !welcomed && localAvatar && !localAvatar._placed;
+  welcomed = true;
+  if (map !== currentMap) {
+    await loadMap(map);
+    respawn();
+  } else if (firstWelcome) {
+    respawn();
+  }
+  if (localAvatar) localAvatar._placed = true;
+  sendState(true);
+});
+
+net.on('join', ({ peer }) => {
+  if (!peer || peer.id == null || String(peer.id) === me.id) return;
+  addRemote(peer);
+});
+
+net.on('leave', ({ id }) => {
+  id = String(id);
+  removeRemote(id);
+});
+
+net.on('state', (msg) => {
+  const r = remotes.get(String(msg.id));
+  if (!r || !Array.isArray(msg.p)) return;
+  r.peer.p = msg.p; r.peer.r = msg.r; r.peer.m = msg.m;
+  safe(() => r.avatar.setTarget(msg.p, +msg.r || 0, !!msg.m));
+});
+
+net.on('talk', (msg) => {
+  const id = String(msg.id);
+  const r = remotes.get(id);
+  const v = clamp(+msg.v || 0, 0, 1);
+  if (r) safe(() => r.avatar.setMouth(v));
+  ui.setTalking(id, v);
+});
+
+net.on('profile', ({ peer }) => {
+  if (!peer || peer.id == null) return;
+  const id = String(peer.id);
+  if (id === me.id) {
+    if (peer.name != null && peer.name !== me.name) { me.name = peer.name; lsSet(LS.name, me.name); safe(() => localAvatar?.setName(me.name)); }
+    if (peer.color != null && peer.color !== me.color) { me.color = peer.color; lsSet(LS.color, me.color); safe(() => localAvatar?.setColor(me.color)); }
+    if ('avatar' in peer && (peer.avatar || null) !== localAvatar?._url) {
+      me.avatar = peer.avatar || null;
+      lsSet(LS.avatar, me.avatar);
+      setAvatarModel(localAvatar, me.avatar);
+    }
+    ui.upsertPlayer({ id, name: me.name, color: me.color });
+    return;
+  }
+  const r = remotes.get(id);
+  if (!r) { addRemote(peer); return; }
+  if (peer.name != null && peer.name !== r.peer.name) safe(() => r.avatar.setName(peer.name));
+  if (peer.color != null && peer.color !== r.peer.color) safe(() => r.avatar.setColor(peer.color));
+  if ('avatar' in peer && (peer.avatar || null) !== r.avatar._url) setAvatarModel(r.avatar, peer.avatar || null);
+  Object.assign(r.peer, peer);
+  ui.upsertPlayer(r.peer);
+});
+
+net.on('chat', (msg) => ui.addChat({ ...msg, id: msg.id != null ? String(msg.id) : msg.id }));
+
+net.on('map', async (msg) => {
+  const url = msg.url || null;
+  await loadMap(url);
+  respawn();
+  sendState(true);
+});
+
+net.on('signal', (msg) => {
+  if (msg.from == null) return;
+  safe(() => voice?.handleSignal(String(msg.from), msg.data));
+});
+
+net.on('error', (msg) => ui.toast(String(msg.error || 'Server error'), 'error'));
+
+function addRemote(peer) {
+  const id = String(peer.id);
+  if (remotes.has(id)) removeRemote(id);
+  let avatar;
+  try {
+    avatar = new Avatar({ name: peer.name || 'Guest', color: peer.color || '#cccccc', avatarUrl: null, isLocal: false });
+  } catch (err) {
+    console.error('[main] Avatar construct failed', err);
+    return;
+  }
+  avatar._url = null;
+  scene.add(avatar.object3D);
+  const p = Array.isArray(peer.p) ? peer.p : [0, 0, 0];
+  safe(() => avatar.setPose(p, +peer.r || 0, false));
+  safe(() => avatar.setTarget(p, +peer.r || 0, !!peer.m));
+  if (peer.avatar) setAvatarModel(avatar, peer.avatar);
+  remotes.set(id, { avatar, peer: { ...peer, id } });
+  ui.upsertPlayer({ ...peer, id });
+  safe(() => voice?.addPeer(id));
+}
+
+function removeRemote(id) {
+  const r = remotes.get(id);
+  if (r) {
+    scene.remove(r.avatar.object3D);
+    safe(() => r.avatar.dispose());
+  }
+  remotes.delete(id);
+  safe(() => voice?.removePeer(id));
+  ui.removePlayer(id);
+}
+
+function clearRemotes() {
+  for (const id of [...remotes.keys()]) removeRemote(id);
+}
+
+function setAvatarModel(avatar, url) {
+  if (!avatar) return;
+  avatar._url = url || null;
+  Promise.resolve()
+    .then(() => avatar.setModel(url || null))
+    .then(() => { if (avatar === localAvatar) avatar.setVisible(!(firstPerson || isXR())); })
+    .catch((err) => {
+      console.warn('[main] setModel failed', err);
+      if (avatar === localAvatar) ui.toast('Could not load that avatar, using the default.', 'warn');
+    });
+}
+
+function useAvatar(url) {
+  url = url || null;
+  me.avatar = url;
+  lsSet(LS.avatar, url);
+  if (localAvatar && localAvatar._url !== url) setAvatarModel(localAvatar, url);
+  net.send({ t: 'profile', avatar: url });
+  ui.toast(url ? 'Avatar changed' : 'Default avatar', 'info', 1500);
+}
+
+let lastState = { p: null, r: null, m: null, at: 0 };
+function sendState(force = false) {
+  if (!welcomed || !net.connected) return;
+  const p = [round2(me.pos.x), round2(me.pos.y), round2(me.pos.z)];
+  const r = Math.round(me.facing * 1000) / 1000;
+  const m = me.moving ? 1 : 0;
+  const now = performance.now();
+  const same = lastState.p && lastState.p[0] === p[0] && lastState.p[1] === p[1] && lastState.p[2] === p[2] &&
+    lastState.r === r && lastState.m === m;
+  if (!force && same && now - lastState.at < 1000) return;
+  net.send({ t: 'state', p, r, m });
+  lastState = { p, r, m, at: now };
+}
+
+let lastTalkSent = 0;
+function sendTalk(level) {
+  if (!welcomed) return;
+  const v = round2(level);
+  if (Math.abs(v - lastTalkSent) > 0.05 || (v < 0.02 && lastTalkSent !== 0)) {
+    const out = v < 0.02 ? 0 : v;
+    if (net.send({ t: 'talk', v: out })) lastTalkSent = out;
+  }
+}
+
+// ---------- map ----------
+async function loadMap(url) {
+  const seq = ++mapLoadSeq;
+  currentMap = url;
+  mapReady = false;
+  if (url) ui.toast('Loading map…', 'info', 2000);
+  try {
+    await world.loadMap(url);
+  } catch (err) {
+    console.warn('[main] map load failed', err);
+    if (url) ui.toast('Map failed to load — using the default map.', 'error');
+  }
+  if (seq === mapLoadSeq) mapReady = true;
+}
+
+function respawn() {
+  let sp;
+  try { sp = world.getSpawnPoint(); } catch {}
+  if (!sp) sp = new THREE.Vector3(0, 0, 0);
+  me.pos.set(sp.x, sp.y, sp.z);
+  let g = null;
+  try { g = world.getGroundHeight(sp.x, sp.z, sp.y + 2); } catch {}
+  if (g == null) {
+    // Spawn point has no floor under it: try the map origin from high up.
+    let g0 = null;
+    try { g0 = world.getGroundHeight(0, 0, 200); } catch {}
+    if (g0 != null) { me.pos.set(0, g0, 0); g = g0; }
+  }
+  if (g != null) me.pos.y = g;
+  me.velY = 0;
+  me.onGround = g != null;
+  safe(() => localAvatar?.setPose(me.pos, me.facing, false));
+}
+
+// ---------- voice / mic ----------
+async function setupVoice() {
+  let iceServers = [];
+  try {
+    const r = await fetch('/api/config', { cache: 'no-store' });
+    if (r.ok) { const j = await r.json(); if (Array.isArray(j.iceServers)) iceServers = j.iceServers; }
+  } catch (err) { console.warn('[main] /api/config failed', err); }
+  try {
+    voice = new Voice({ send: (msg) => net.send(msg), iceServers });
+    voice.onStateChange = () => { if (joined) refreshMicUI(); };
+  } catch (err) {
+    console.error('[main] Voice init failed', err);
+    voice = null;
+  }
+}
+
+function refreshMicUI() {
+  if (!voice) { ui.setMicState('error', 'Voice is unavailable'); return; }
+  if (!voice.micEnabled) {
+    if (micErrored || voice.lastError) ui.setMicState('error', voice.lastError ? String(voice.lastError) : undefined);
+    else ui.setMicState('off');
+  } else ui.setMicState(voice.muted ? 'muted' : 'live');
+}
+
+let micErrored = false;
+async function enableMic() {
+  if (!voice) return false;
+  let ok = false;
+  try { ok = await voice.enableMic(lsGet(LS.micDevice, '') || undefined); } catch (err) { console.warn(err); ok = false; }
+  micErrored = !ok;
+  if (!ok) {
+    const why = voice.lastError ? String(voice.lastError) : 'Microphone unavailable';
+    if (insecure) ui.toast(`Mic needs HTTPS — open ${httpsUrl}`, 'warn', 9000);
+    else ui.toast(`Mic: ${why}`, 'warn', 7000);
+  } else {
+    lsSet(LS.mic, '1');
+    refreshDevices();
+  }
+  refreshMicUI();
+  return ok;
+}
+
+async function refreshDevices() {
+  if (!voice) return;
+  try { ui.setInputDevices(await voice.listInputDevices(), lsGet(LS.micDevice, '')); } catch {}
+}
+
+async function micToggle() {
+  if (!voice) return;
+  if (!voice.micEnabled) {
+    await enableMic();
+  } else {
+    safe(() => voice.setMuted(!voice.muted));
+    refreshMicUI();
+  }
+}
+
+function micMuteKey() {
+  if (voice && voice.micEnabled) { safe(() => voice.setMuted(!voice.muted)); refreshMicUI(); }
+  else micToggle();
+}
+
+async function micDevice(id) {
+  lsSet(LS.micDevice, id || null);
+  if (voice && voice.micEnabled) {
+    const wasMuted = voice.muted;
+    await enableMic();
+    if (wasMuted && voice.micEnabled) safe(() => voice.setMuted(true));
+    refreshMicUI();
+  }
+}
+
+// ---------- join ----------
+const joinName = document.getElementById('join-name');
+const joinColor = document.getElementById('join-color');
+const joinAvatar = document.getElementById('join-avatar');
+const joinMic = document.getElementById('join-mic');
+const joinNote = document.getElementById('join-note');
+joinName.value = me.name;
+joinColor.value = /^#[0-9a-f]{6}$/i.test(me.color) ? me.color : '#4fa3ff';
+joinMic.checked = lsGet(LS.mic, '1') !== '0';
+if (insecure) joinNote.textContent = `Microphones only work over HTTPS. For voice, open ${httpsUrl}`;
+setTimeout(() => joinName.focus(), 50);
+
+fetchAssets().then(({ avatars }) => {
+  for (const a of avatars) {
+    if (!a || !a.url) continue;
+    joinAvatar.appendChild(new Option(a.name || a.url.split('/').pop(), a.url));
+  }
+  if (me.avatar && [...joinAvatar.options].some((o) => o.value === me.avatar)) joinAvatar.value = me.avatar;
+  else joinAvatar.value = '';
+});
+
+document.getElementById('join-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (joined) return;
+  joined = true;
+  document.getElementById('join-btn').disabled = true;
+  me.name = joinName.value.trim().slice(0, 24);
+  me.color = joinColor.value;
+  me.avatar = joinAvatar.value || null;
+  lsSet(LS.name, me.name); lsSet(LS.color, me.color); lsSet(LS.avatar, me.avatar);
+  lsSet(LS.mic, joinMic.checked ? '1' : '0');
+
+  // Voice needs the user gesture to unlock audio.
+  await voiceReady;
+  try { await voice?.resumeAudio(); } catch {}
+  await initialMapLoad;
+
+  try {
+    localAvatar = new Avatar({ name: me.name || 'You', color: me.color, avatarUrl: null, isLocal: true });
+    localAvatar._url = null;
+    scene.add(localAvatar.object3D);
+    if (me.avatar) setAvatarModel(localAvatar, me.avatar);
+    localAvatar.setVisible(!firstPerson);
+  } catch (err) {
+    console.error('[main] local avatar failed', err);
+  }
+  respawn();
+  ui.showHUD();
+  refreshMicUI();
+  net.connect();
+  renderer.domElement.focus();
+  if (insecure) ui.toast(`Mic needs HTTPS — open ${httpsUrl}`, 'warn', 9000);
+  if (joinMic.checked && !insecure) enableMic();
+  else if (joinMic.checked && insecure) { micErrored = true; refreshMicUI(); }
+  refreshDevices();
+  setTimeout(() => ui.toast('Press H for controls', 'info', 3000), 800);
+});
+
+const voiceReady = setupVoice();
+const initialMapLoad = loadMap(null).then(() => { if (!localAvatar) respawn(); });
+
+// ---------- WebXR (optional) ----------
+const rig = new THREE.Group();
+rig.name = 'playerRig';
+scene.add(rig);
+let xrSnapArmed = true;
+const isXR = () => !!(renderer.xr && renderer.xr.isPresenting);
+
+if (navigator.xr) {
+  renderer.xr.enabled = true;
+  navigator.xr.isSessionSupported?.('immersive-vr').then((ok) => {
+    if (!ok) return;
+    import('three/addons/webxr/VRButton.js').then(({ VRButton }) => {
+      const btn = VRButton.createButton(renderer);
+      btn.classList.add('vr-button');
+      document.body.appendChild(btn);
+    }).catch((err) => console.warn('[main] VRButton unavailable', err));
+  }).catch(() => {});
+  renderer.xr.addEventListener('sessionstart', () => {
+    rig.position.copy(me.pos);
+    rig.rotation.set(0, controls.yaw, 0);
+    camera.position.set(0, 0, 0);
+    camera.rotation.set(0, 0, 0);
+    rig.add(camera);
+    if (localAvatar) localAvatar.setVisible(false);
+    Promise.resolve().then(() => voice?.resumeAudio()).catch(() => {});
+  });
+  renderer.xr.addEventListener('sessionend', () => {
+    scene.add(camera);
+    controls.yaw = rig.rotation.y;
+    if (localAvatar) localAvatar.setVisible(!firstPerson);
+  });
+}
+
+const _v = new THREE.Vector3();
+function readXRInput() {
+  // Returns {mx, mz, headYaw}
+  const session = renderer.xr.getSession();
+  let mx = 0, mz = 0;
+  const xrCam = renderer.xr.getCamera();
+  xrCam.getWorldDirection(_v);
+  const headYaw = Math.atan2(-_v.x, -_v.z);
+  if (session) {
+    for (const src of session.inputSources) {
+      const gp = src.gamepad;
+      if (!gp || !gp.axes) continue;
+      const ax = gp.axes.length >= 4 ? gp.axes[2] : gp.axes[0] || 0;
+      const ay = gp.axes.length >= 4 ? gp.axes[3] : gp.axes[1] || 0;
+      if (src.handedness === 'left') {
+        if (Math.abs(ax) > 0.15) mx = ax;
+        if (Math.abs(ay) > 0.15) mz = -ay;
+      } else if (src.handedness === 'right') {
+        if (xrSnapArmed && Math.abs(ax) > 0.7) {
+          rig.rotation.y -= Math.sign(ax) * (Math.PI / 6);
+          xrSnapArmed = false;
+        } else if (Math.abs(ax) < 0.3) xrSnapArmed = true;
+        // A / trigger on right controller = jump
+        if (gp.buttons && gp.buttons[4] && gp.buttons[4].pressed) xrJump = true;
+      }
+    }
+  }
+  return { mx, mz, headYaw };
+}
+let xrJump = false;
+
+// ---------- movement / physics ----------
+const _origin = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+
+function wallLimit(dx, dz) {
+  // Returns the allowed fraction of the horizontal move (dx,dz) using rays at knee and chest height.
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-6) return 0;
+  _dir.set(dx / len, 0, dz / len);
+  let allowed = len;
+  for (const h of [KNEE, CHEST]) {
+    _origin.set(me.pos.x, me.pos.y + h, me.pos.z);
+    let hit = null;
+    try { hit = world.raycastHorizontal(_origin, _dir, len + RADIUS); } catch {}
+    if (hit != null && hit < len + RADIUS) allowed = Math.min(allowed, Math.max(0, hit - RADIUS));
+  }
+  return allowed / len;
+}
+
+function updateMovement(dt) {
+  let mx, mz, yaw;
+  if (isXR()) {
+    const x = readXRInput();
+    mx = x.mx; mz = x.mz; yaw = x.headYaw;
+    if (controls.moveX || controls.moveZ) { mx += controls.moveX; mz += controls.moveZ; }
+  } else {
+    mx = controls.moveX; mz = controls.moveZ; yaw = controls.yaw;
+  }
+  const typing = isTyping();
+  if (typing) { mx = 0; mz = 0; }
+
+  const speed = controls.run ? RUN : WALK;
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  let vx = (fx * mz + rx * mx), vz = (fz * mz + rz * mx);
+  const vl = Math.hypot(vx, vz);
+  if (vl > 1) { vx /= vl; vz /= vl; }
+  vx *= speed; vz *= speed;
+  me.moving = vl > 0.05;
+
+  // Horizontal move, axis-separated so we slide along walls.
+  const dx = vx * dt, dz = vz * dt;
+  if (dx) me.pos.x += dx * wallLimit(dx, 0);
+  if (dz) me.pos.z += dz * wallLimit(0, dz);
+
+  // Facing
+  if (firstPerson || isXR()) {
+    me.facing = yaw;
+  } else if (me.moving) {
+    const target = Math.atan2(-vx, -vz);
+    let d = target - me.facing;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    me.facing += d * Math.min(1, dt * 12);
+  }
+  me.facing = Math.atan2(Math.sin(me.facing), Math.cos(me.facing));
+
+  // Jump + gravity + ground snap
+  const wantJump = (controls.consumeJump() || xrJump) && !typing;
+  xrJump = false;
+  if (wantJump && me.onGround) { me.velY = JUMP_V; me.onGround = false; }
+  const prevY = me.pos.y;
+  const wasGround = me.onGround;
+  me.velY += GRAVITY * dt;
+  me.velY = Math.max(me.velY, -50);
+  me.pos.y += me.velY * dt;
+  let g = null;
+  try { g = world.getGroundHeight(me.pos.x, me.pos.z, prevY + STEP_UP + 0.01); } catch {}
+  if (g != null && me.velY <= 0 && me.pos.y <= g) {
+    me.pos.y = g; me.velY = 0; me.onGround = true;
+  } else if (g != null && wasGround && me.velY <= 0 && me.pos.y - g < 0.35) {
+    me.pos.y = g; me.velY = 0; me.onGround = true;   // stick to slopes / small steps down
+  } else {
+    me.onGround = false;
+  }
+
+  if (me.pos.y < -30) {
+    respawn();
+    ui.toast('Respawned', 'info', 1500);
+  }
+}
+
+function isTyping() {
+  const a = document.activeElement;
+  return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
+}
+
+// ---------- camera ----------
+const camRay = new THREE.Raycaster();
+const _target = new THREE.Vector3();
+const _look = new THREE.Vector3();
+let camDist = 4;
+
+function updateCamera(dt) {
+  if (isXR()) {
+    rig.position.copy(me.pos);
+    return;
+  }
+  const yaw = controls.yaw, pitch = controls.pitch;
+  if (firstPerson) {
+    camera.position.set(me.pos.x, me.pos.y + EYE, me.pos.z);
+    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    return;
+  }
+  _target.set(me.pos.x, me.pos.y + 1.5, me.pos.z);
+  _look.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+  let want = controls.zoom;
+  // Simple camera collision: pull in if something is between the head and the camera.
+  const meshes = world.collisionMeshes;
+  if (Array.isArray(meshes) && meshes.length) {
+    camRay.set(_target, _look.clone().negate());
+    camRay.far = want + 0.3;
+    camRay.near = 0;
+    try {
+      const hits = camRay.intersectObjects(meshes, false);
+      if (hits.length) want = Math.max(0.6, Math.min(want, hits[0].distance - 0.3));
+    } catch {}
+  }
+  // Pull in fast, ease out slowly.
+  camDist = want < camDist ? want : camDist + (want - camDist) * Math.min(1, dt * 4);
+  camera.position.copy(_target).addScaledVector(_look, -camDist);
+  camera.lookAt(_target);
+}
+
+let idleT = 0;
+function updateIdleCamera(dt) {
+  idleT += dt * 0.08;
+  camera.position.set(Math.sin(idleT) * 14, 6, Math.cos(idleT) * 14);
+  camera.lookAt(0, 1, 0);
+}
+
+// ---------- main loop ----------
+let netAcc = 0, volAcc = 0;
+function frame() {
+  const now = performance.now();
+  const dt = Math.min((now - lastFrameT) / 1000, 0.1);
+  lastFrameT = now;
+
+  if (joined && localAvatar) {
+    if (mapReady) updateMovement(dt);
+    safe(() => localAvatar.setPose(me.pos, me.facing, me.moving && me.onGround));
+    const level = voice ? (safe(() => voice.getLocalLevel()) || 0) : 0;
+    safe(() => localAvatar.setMouth(level));
+    if (me.id) ui.setTalking(me.id, level);
+    ui.setMicLevel(level);
+    safe(() => localAvatar.update(dt, camera));
+    updateCamera(dt);
+
+    netAcc += dt;
+    if (netAcc >= 1 / NET_HZ) {
+      netAcc %= 1 / NET_HZ;
+      sendState();
+      sendTalk(level);
+    }
+  } else {
+    updateIdleCamera(dt);
+  }
+
+  volAcc += dt;
+  const doVol = volAcc > 0.2;
+  if (doVol) volAcc = 0;
+  for (const [id, r] of remotes) {
+    safe(() => r.avatar.update(dt, camera));
+    if (doVol && voice) {
+      const o = r.avatar.object3D.position;
+      const d = Math.hypot(o.x - me.pos.x, o.y - me.pos.y, o.z - me.pos.z);
+      safe(() => voice.setPeerVolume(id, clamp(1 - (d - 2) / 20, 0, 1)));
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(frame);
+
+// ---------- misc ----------
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') Promise.resolve().then(() => voice?.resumeAudio()).catch(() => {});
+});
+
+function safe(fn) {
+  try { return fn(); } catch (err) { console.error(err); return undefined; }
+}
+
+// Debug handle for the console.
+window.hangout = { scene, camera, renderer, world, me, remotes, net, get voice() { return voice; } };

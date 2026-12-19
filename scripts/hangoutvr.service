@@ -1,0 +1,27 @@
+# systemd unit template for HangoutVR. scripts/install.sh fills in the @PLACEHOLDERS@
+# and installs it as /etc/systemd/system/hangoutvr.service.
+[Unit]
+Description=HangoutVR multiplayer 3D hangout server
+Documentation=file://@APP_DIR@/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@APP_DIR@
+ExecStart=@NODE@ @APP_DIR@/server/index.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+Environment=PORT=@PORT@
+Environment=HTTP_PORT=@HTTP_PORT@
+# Optional overrides go in this file (KEY=value per line), e.g. MAX_PLAYERS=16
+EnvironmentFile=-/etc/default/hangoutvr
+# Light hardening that does not get in the way of writing uploads/, data/ and certs/.
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

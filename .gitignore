@@ -1,0 +1,8 @@
+node_modules/
+certs/
+uploads/*
+!uploads/.gitkeep
+data/
+*.log
+.env
+.DS_Store
