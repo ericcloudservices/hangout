@@ -12,7 +12,7 @@ const WALK = 3, RUN = 6, JUMP_V = 7, GRAVITY = -20;
 const STEP_UP = 0.5, RADIUS = 0.35, EYE = 1.6;
 const KNEE = STEP_UP + 0.05, CHEST = 1.2;
 const NET_HZ = 15;
-const LS = { name: 'hvr.name', color: 'hvr.color', avatar: 'hvr.avatar', mic: 'hvr.mic', micDevice: 'hvr.micDevice', fp: 'hvr.firstPerson' };
+const LS = { freeLook: 'hvr.freeLook', name: 'hvr.name', color: 'hvr.color', avatar: 'hvr.avatar', mic: 'hvr.mic', micDevice: 'hvr.micDevice', fp: 'hvr.firstPerson' };
 
 const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
@@ -80,7 +80,18 @@ const ui = new UI({
 const controls = new Controls(renderer.domElement, {
   onToggleView: () => toggleView(),
   onToggleHelp: () => ui.toggleHelp(),
+  onToggleFreeLook: (on) => applyFreeLook(on, true),
 });
+
+function applyFreeLook(on, announce) {
+  controls.setFreeLook(on);
+  lsSet(LS.freeLook, on ? '1' : '0');
+  const b = document.getElementById('btn-look');
+  if (b) { b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  if (announce) ui.toast(on ? 'Free look: the mouse moves only the camera (C to lock)' : 'Camera locked behind you', 'info', 1600);
+}
+document.getElementById('btn-look')?.addEventListener('click', () => applyFreeLook(!controls.freeLook, true));
+applyFreeLook(lsGet(LS.freeLook) === '1', false);
 
 function toggleView() {
   firstPerson = !firstPerson;
@@ -464,7 +475,7 @@ if (navigator.xr) {
   }).catch(() => {});
   renderer.xr.addEventListener('sessionstart', () => {
     rig.position.copy(me.pos);
-    rig.rotation.set(0, controls.yaw, 0);
+    rig.rotation.set(0, controls.camYaw, 0);
     camera.position.set(0, 0, 0);
     camera.rotation.set(0, 0, 0);
     rig.add(camera);
@@ -473,7 +484,7 @@ if (navigator.xr) {
   });
   renderer.xr.addEventListener('sessionend', () => {
     scene.add(camera);
-    controls.yaw = rig.rotation.y;
+    controls.setYaw(rig.rotation.y);
     if (localAvatar) localAvatar.setVisible(!firstPerson);
   });
 }
@@ -554,15 +565,8 @@ function updateMovement(dt) {
   if (dx) me.pos.x += dx * wallLimit(dx, 0);
   if (dz) me.pos.z += dz * wallLimit(0, dz);
 
-  // Facing
-  if (firstPerson || isXR()) {
-    me.facing = yaw;
-  } else if (me.moving) {
-    const target = Math.atan2(-vx, -vz);
-    let d = target - me.facing;
-    d = Math.atan2(Math.sin(d), Math.cos(d));
-    me.facing += d * Math.min(1, dt * 12);
-  }
+  // Facing: the character always faces its heading (arrow keys / mouse turn it).
+  me.facing = yaw;
   me.facing = Math.atan2(Math.sin(me.facing), Math.cos(me.facing));
 
   // Jump + gravity + ground snap
@@ -606,7 +610,7 @@ function updateCamera(dt) {
     rig.position.copy(me.pos);
     return;
   }
-  const yaw = controls.yaw, pitch = controls.pitch;
+  const yaw = controls.camYaw, pitch = controls.pitch;
   if (firstPerson) {
     camera.position.set(me.pos.x, me.pos.y + EYE, me.pos.z);
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
@@ -629,6 +633,8 @@ function updateCamera(dt) {
   // Pull in fast, ease out slowly.
   camDist = want < camDist ? want : camDist + (want - camDist) * Math.min(1, dt * 4);
   camera.position.copy(_target).addScaledVector(_look, -camDist);
+  // Never let the camera sink below the player's feet when looking up.
+  if (camera.position.y < me.pos.y + 0.3) camera.position.y = me.pos.y + 0.3;
   camera.lookAt(_target);
 }
 
@@ -647,6 +653,7 @@ function frame() {
   lastFrameT = now;
 
   if (joined && localAvatar) {
+    if (!isXR() && !isTyping()) controls.update(dt);
     if (mapReady) updateMovement(dt);
     safe(() => localAvatar.setPose(me.pos, me.facing, me.moving && me.onGround));
     const level = voice ? (safe(() => voice.getLocalLevel()) || 0) : 0;

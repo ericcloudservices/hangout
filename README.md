@@ -73,10 +73,13 @@ on its next start, and everyone accepts the warning once more. To avoid that, gi
 
 | Action | Keys |
 |---|---|
-| Move | **W A S D** or arrow keys |
+| Walk forward / back | **W S** or **↑ ↓** |
+| Turn left / right | **← →** (the camera turns with you) |
+| Step sideways | **A D** |
 | Run | hold **Shift** |
 | Jump | **Space** |
-| Look around | drag with the mouse (wheel zooms the third-person camera) |
+| Turn with the mouse | drag, or click to lock the pointer (wheel zooms the third-person camera) |
+| Free look | **C** or the 🔭 button: the mouse moves only the camera; press again to lock it behind you |
 | First / third person | **V** |
 | Chat | **Enter** to type, Enter to send, Esc to cancel |
 | Mute mic | **M**, or the mic button in the HUD |

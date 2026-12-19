@@ -50,6 +50,7 @@
       <span id="conn" class="conn"><i class="dot"></i><span id="conn-text">Connecting…</span></span>
       <span id="ping" class="ping"></span>
       <span class="spacer"></span>
+      <button id="btn-look" class="btn icon" type="button" title="Free look: move the camera without turning (C)" aria-pressed="false">🔭</button>
       <button id="btn-view" class="btn icon" type="button" title="Toggle first/third person (V)">👁</button>
       <button id="btn-upload" class="btn icon" type="button" title="Upload & choose avatars/maps">⬆</button>
       <button id="btn-help" class="btn icon" type="button" title="Help (H)">?</button>
@@ -117,10 +118,13 @@
       </header>
       <div class="panel-body help-body">
         <table>
-          <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows</td><td>Move</td></tr>
+          <tr><td><kbd>W</kbd><kbd>S</kbd> / <kbd>↑</kbd><kbd>↓</kbd></td><td>Walk forward / back</td></tr>
+          <tr><td><kbd>←</kbd><kbd>→</kbd></td><td>Turn left / right</td></tr>
+          <tr><td><kbd>A</kbd><kbd>D</kbd></td><td>Step sideways</td></tr>
           <tr><td><kbd>Shift</kbd></td><td>Run</td></tr>
           <tr><td><kbd>Space</kbd></td><td>Jump</td></tr>
-          <tr><td>Mouse drag / click to lock</td><td>Look around (Esc releases)</td></tr>
+          <tr><td>Mouse drag / click to lock</td><td>Turn (camera stays behind you; Esc releases)</td></tr>
+          <tr><td><kbd>C</kbd> or 🔭</td><td>Free look: the mouse moves only the camera</td></tr>
           <tr><td>Mouse wheel</td><td>Zoom camera</td></tr>
           <tr><td><kbd>V</kbd></td><td>First / third person</td></tr>
           <tr><td><kbd>Enter</kbd></td><td>Chat (Esc to leave)</td></tr>

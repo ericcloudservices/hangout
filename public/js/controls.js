@@ -1,5 +1,8 @@
 // controls.js — keyboard, mouse, wheel, pointer lock and touch input.
-// Read state: moveX (-1..1, +right), moveZ (-1..1, +forward), run, jump, yaw, pitch, zoom.
+// Read state: moveX (-1..1, +right), moveZ (-1..1, +forward), run, jump, yaw, camYaw, pitch, zoom.
+// yaw    = the direction the character faces (Left/Right arrows turn it; so does the mouse in locked mode).
+// camYaw = the direction the camera looks. Locked mode (default): it follows yaw, so the camera stays
+//          behind the character. Free look (C key): the mouse moves camYaw on its own.
 
 const isTypingTarget = (el) => {
   if (!el) return false;
@@ -8,8 +11,9 @@ const isTypingTarget = (el) => {
 };
 
 export class Controls {
-  constructor(dom, { onToggleView, onToggleHelp } = {}) {
+  constructor(dom, { onToggleView, onToggleHelp, onToggleFreeLook } = {}) {
     this.dom = dom;
+    this.onToggleFreeLook = onToggleFreeLook;
     this.onToggleView = onToggleView;
     this.onToggleHelp = onToggleHelp;
 
@@ -18,6 +22,9 @@ export class Controls {
     this.run = false;
     this.jump = false;   // true while jump key held (main consumes with consumeJump)
     this.yaw = 0;
+    this.camYaw = 0;
+    this.freeLook = false;
+    this.turnSpeed = 2.4;   // rad/s for the arrow keys
     this.pitch = -0.2;
     this.zoom = 4;
     this.minZoom = 1.2;
@@ -53,6 +60,7 @@ export class Controls {
         if (k === 'Space') this._jumpQueued = true;
         if (k === 'KeyV' && this.onToggleView) this.onToggleView();
         if (k === 'KeyH' && this.onToggleHelp) this.onToggleHelp();
+        if (k === 'KeyC') { this.setFreeLook(!this.freeLook); this.onToggleFreeLook?.(this.freeLook); }
       }
       this._keys.add(k);
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) e.preventDefault();
@@ -109,8 +117,32 @@ export class Controls {
 
   pointerLockOnClick = true;
 
+  /** Free look on: the mouse/touch moves only the camera. Off: the camera locks behind the character. */
+  setFreeLook(on) {
+    this.freeLook = !!on;
+  }
+
+  /** Set heading and camera together (spawn, leaving VR). */
+  setYaw(y) {
+    this.yaw = y;
+    this.camYaw = y;
+  }
+
+  /** Call once per frame: arrow-key turning and the locked camera follow. */
+  update(dt) {
+    if (this._kturn && this.enabled) this.yaw += this._kturn * this.turnSpeed * dt * (this._krun ? 1.4 : 1);
+    this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
+    if (!this.freeLook) {
+      let d = this.yaw - this.camYaw;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      this.camYaw = Math.abs(d) < 0.0005 ? this.yaw : this.camYaw + d * Math.min(1, dt * 14);
+    }
+    this.camYaw = Math.atan2(Math.sin(this.camYaw), Math.cos(this.camYaw));
+  }
+
   _look(dx, dy) {
-    this.yaw -= dx * this.lookSensitivity;
+    if (this.freeLook) this.camYaw -= dx * this.lookSensitivity;
+    else this.yaw -= dx * this.lookSensitivity;
     this.pitch -= dy * this.lookSensitivity;
     const lim = 1.45;
     this.pitch = Math.max(-lim, Math.min(lim, this.pitch));
@@ -121,8 +153,12 @@ export class Controls {
     let x = 0, z = 0;
     if (k.has('KeyW') || k.has('ArrowUp')) z += 1;
     if (k.has('KeyS') || k.has('ArrowDown')) z -= 1;
-    if (k.has('KeyD') || k.has('ArrowRight')) x += 1;
-    if (k.has('KeyA') || k.has('ArrowLeft')) x -= 1;
+    if (k.has('KeyD')) x += 1;
+    if (k.has('KeyA')) x -= 1;
+    let turn = 0;
+    if (k.has('ArrowLeft')) turn += 1;
+    if (k.has('ArrowRight')) turn -= 1;
+    this._kturn = turn;
     this._kx = x; this._kz = z;
     this._krun = k.has('ShiftLeft') || k.has('ShiftRight');
     this._kjump = k.has('Space');
