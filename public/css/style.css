@@ -222,3 +222,74 @@ body:has(#hud.hidden) .touch-jump { display: none !important; }
 @media (max-width: 700px) and (max-height: 500px) {
   .chat-log { height: 70px; }
 }
+
+/* ---------- invite / share modal (share.js) ---------- */
+.share-body h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 8px; }
+.share-intro { margin: 2px 0 4px; font-size: 14px; }
+.share-row { display: flex; gap: 8px; }
+.share-row .share-link { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; padding: 10px 12px; }
+.share-note { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.share-qr-box { display: flex; flex-direction: column; align-items: center; margin-top: 10px; }
+.share-qr { width: 180px; height: 180px; background: #fff; border-radius: 10px; padding: 6px; image-rendering: pixelated; }
+.share-qr-caption { margin-top: 4px; }
+.share-cmd { background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 14px; user-select: all; }
+.share-none p { font-size: 14px; margin: 6px 0; }
+.share-lan .aname { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+
+/* ---------- minigames (minigames.js) ---------- */
+.mg-menu-body h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 16px 0 8px; }
+.mg-menu-body h3:first-child { margin-top: 4px; }
+.mg-list .mg-item { align-items: center; }
+.mg-info { min-width: 0; flex: 1; }
+.mg-desc { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.mg-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.mg-icon { font-size: 16px; }
+.mg-empty { color: var(--muted); font-size: 13px; justify-content: flex-start !important; }
+.mg-url-form { display: flex; gap: 8px; }
+.mg-url-form input { flex: 1; min-width: 0; }
+.mg-warn { color: var(--warn); margin: 8px 0 0; }
+.mg-panel {
+  z-index: 14; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--glass-strong); max-width: calc(100vw - 24px);
+}
+.mg-panel[data-pos="right"] { top: 112px; right: 12px; }
+.mg-panel[data-pos="left"] { top: 64px; left: 12px; }
+.mg-panel[data-pos="center"] { top: 50%; left: 50%; transform: translate(-50%, -50%); }
+.mg-panel.mg-hidden { visibility: hidden; pointer-events: none !important; }
+.mg-panel-head { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 600; }
+.mg-panel-head .mg-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mg-panel-head .btn.icon { width: 28px; height: 28px; padding: 0; }
+.mg-frame-wrap { position: relative; }
+.mg-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: dark; }
+.mg-hud { top: 60px; right: 12px; width: 250px; padding: 6px 8px; font-size: 13px; z-index: 11; }
+.mg-hud-head { display: flex; align-items: center; gap: 6px; }
+.mg-hud-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.mg-hud-head .btn { padding: 4px 8px; font-size: 12px; }
+.mg-hud-head .btn.icon { width: 26px; height: 26px; padding: 0; }
+.mg-score { width: 100%; border-collapse: collapse; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.mg-score td { padding: 3px 4px; border-top: 1px solid var(--border); }
+.mg-score .mg-sname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
+.mg-score .mg-sval { text-align: right; font-weight: 600; }
+.mg-score.hidden { display: none; }
+.mg-invite { cursor: default; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.mg-invite-row { display: flex; gap: 8px; }
+.mg-invite-row .btn { padding: 5px 14px; font-size: 13px; }
+@media (max-width: 700px) {
+  .mg-hud { top: auto; bottom: 150px; right: 8px; width: 200px; }
+  .mg-panel[data-pos="right"], .mg-panel[data-pos="left"] { top: 56px; left: 8px; right: 8px; }
+}
+
+/* ---- minigame native HUD (SDK v2: game.hud) ---- */
+.mg-nhud { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 30; pointer-events: none;
+  min-width: 300px; max-width: min(520px, 92vw); padding: 10px 14px; border-radius: 14px;
+  background: rgba(12, 16, 28, 0.62); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.1); color: #fff; font-size: 13px; }
+.mg-bar { display: grid; grid-template-columns: 70px 1fr 38px; align-items: center; gap: 8px; margin: 3px 0; }
+.mg-bar-label { opacity: .85; font-weight: 600; }
+.mg-bar-track { height: 10px; border-radius: 6px; background: rgba(255,255,255,0.12); overflow: hidden; }
+.mg-bar-fill { height: 100%; border-radius: 6px; transition: width .12s linear; }
+.mg-bar-val { text-align: right; font-variant-numeric: tabular-nums; opacity: .85; }
+.mg-nhud-text { margin-top: 6px; text-align: center; opacity: .9; }
+.mg-nhud-big { position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 31; pointer-events: none;
+  font-size: clamp(32px, 7vw, 72px); font-weight: 800; letter-spacing: .06em; color: #ffd36b;
+  text-shadow: 0 4px 24px rgba(0,0,0,.7), 0 0 2px #000; text-align: center; white-space: nowrap; }
+@media (max-width: 700px) { .mg-nhud { bottom: 90px; min-width: 240px; } }

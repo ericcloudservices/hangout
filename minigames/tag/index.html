@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tag</title>
+<style>
+  :root {
+    --text: #e8ecf5; --muted: #98a2b8; --border: rgba(255,255,255,0.10);
+    --accent: #4fa3ff; --ok: #3ddc84; --warn: #ffb547; --it: #ff3b4e;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    color: var(--text); overflow: hidden; user-select: none;
+    background: radial-gradient(120% 90% at 50% 0%, rgba(90,24,40,0.95), rgba(13,18,32,0.96));
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+  }
+  h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+  h1 .badge { font-size: 11px; font-weight: 800; padding: 3px 7px; border-radius: 6px; background: var(--it); box-shadow: 0 0 12px rgba(255,59,78,.6); }
+  p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+  .who { font-size: 13px; }
+  .who span { display: inline-flex; align-items: center; gap: 4px; margin: 2px 8px 2px 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .results { list-style: none; margin: 0; padding: 0; font-size: 14px; display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow: auto; }
+  .results li { display: flex; justify-content: space-between; padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,0.05); }
+  .results li.first { background: rgba(61,220,132,0.16); border: 1px solid rgba(61,220,132,0.5); }
+  .winner { font-size: 16px; font-weight: 700; color: var(--ok); }
+  .row { display: flex; gap: 8px; margin-top: auto; }
+  .btn {
+    font: inherit; font-size: 14px; color: var(--text); cursor: pointer;
+    background: rgba(255,255,255,0.08); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 14px;
+  }
+  .btn:hover { background: rgba(255,255,255,0.15); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.primary { background: linear-gradient(135deg, #ff3b4e, #ff8a3d); border-color: transparent; font-weight: 600; flex: 1; }
+  .wait { color: var(--warn); font-size: 13px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <h1><span class="badge">IT</span> Tag</h1>
+
+  <section id="lobby">
+    <p>One player is <b style="color:var(--it)">IT</b> (red marker above their head). IT passes on when IT gets within 1.5 m of someone. Everyone gets a 3-second head start, and there are no tag-backs for 3 seconds. After 2 minutes, whoever was IT for the shortest time wins.</p>
+    <div class="who" id="who" style="margin-top:8px"></div>
+  </section>
+
+  <section id="over" class="hidden">
+    <div class="winner" id="winner"></div>
+    <ul class="results" id="results" style="margin-top:8px"></ul>
+  </section>
+
+  <div class="wait" id="hint"></div>
+  <div class="row">
+    <button class="btn primary" id="start">Start round</button>
+    <button class="btn" id="leave">Leave</button>
+  </div>
+
+<script>
+(async () => {
+  const ROUND_MS = 120000, TAG_DIST = 1.5, NO_TAGBACK_MS = 3000, MIN_PASS_GAP = 600, START_GRACE_MS = 3000;
+  const $ = (id) => document.getElementById(id);
+  const game = await Hangout.ready();
+
+  // ---------- shared state (single key 'tag', written ONLY by the host) ----------
+  // { n, phase: 'lobby'|'playing'|'over', endsAt, it: id, since: ms (host clock, when the current IT got it),
+  //   immune: id|null, immuneUntil: ms, totals: {id: ms as IT before `since`}, roster: {id: name}, reason }
+  // Host → all messages: { type: 'clock', left, live: {id: ms} } twice a second (live IT times).
+  const EMPTY = { n: 0, phase: 'lobby', totals: {}, roster: {} };
+  const view = () => (H ? H.G : game.state.tag) || EMPTY;   // the host renders its own authoritative copy
+  const names = {};
+  const nameOf = (id) => names[id] || (view().roster || {})[id] || 'someone';
+
+  let clock = null, clockAt = 0;   // last host clock message
+
+  // ---------- host ----------
+  // (declared with var so view() above can see it before this line runs)
+  var H = null;   // { G: authoritative copy, timer, positions: Map(id → p), lastPass }
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const ids = () => game.players.map((p) => p.id);
+
+  function hostInit() {
+    H = { G: clone(game.state.tag || EMPTY), positions: new Map(), lastPass: 0, lastClock: 0, timer: setInterval(hostLoop, 100) };
+  }
+  function hostStop() { if (H) clearInterval(H.timer); H = null; }
+  function commit() { game.setState('tag', H.G); }
+
+  function hostStart() {
+    if (!H || H.G.phase === 'playing') return;
+    if (game.players.length < 2) return;
+    const now = Date.now();
+    const roster = {}, totals = {};
+    game.players.forEach((p) => { roster[p.id] = p.name; totals[p.id] = 0; });
+    const it = game.players[Math.floor(Math.random() * game.players.length)].id;
+    // Everyone spawns close together, so nobody can be tagged during the first few seconds: run!
+    H.G = { n: (H.G.n || 0) + 1, phase: 'playing', endsAt: now + ROUND_MS, it, since: now, immune: null, immuneUntil: 0,
+            graceUntil: now + START_GRACE_MS, totals, roster, reason: '' };
+    H.lastPass = now;
+    commit();
+  }
+
+  function liveTotals(G, now) {
+    const t = { ...(G.totals || {}) };
+    if (G.phase === 'playing' && G.it) t[G.it] = (t[G.it] || 0) + Math.max(0, now - G.since);
+    return t;
+  }
+
+  function passIt(to, now, immune) {
+    const G = H.G;
+    G.totals = liveTotals(G, now);
+    G.immune = immune; G.immuneUntil = immune ? now + NO_TAGBACK_MS : 0;
+    G.it = to; G.since = now;
+    if (!(to in G.totals)) G.totals[to] = 0;
+    G.roster[to] = G.roster[to] || nameOf(to);
+    H.lastPass = now;
+    commit();
+  }
+
+  function hostFinish(reason) {
+    const now = Date.now();
+    const G = H.G;
+    G.totals = liveTotals(G, now);
+    G.since = now; G.phase = 'over'; G.reason = reason || '';
+    commit();
+  }
+
+  function hostLoop() {
+    if (!game.isHost || !H) return;
+    const G = H.G, now = Date.now();
+    if (G.phase !== 'playing') return;
+    const present = ids();
+    if (present.length < 2) { hostFinish('Not enough players left.'); return; }
+    if (now >= G.endsAt) { hostFinish(''); return; }
+    // IT left: hand it to a random remaining participant
+    if (!present.includes(G.it)) { passIt(present[Math.floor(Math.random() * present.length)], now, null); return; }
+    // tag check, host-authoritative, using the 10 Hz room positions
+    const itPos = H.positions.get(G.it);
+    if (itPos && now - H.lastPass > MIN_PASS_GAP && now >= (G.graceUntil || 0)) {
+      let best = null, bestD = Infinity;
+      for (const id of present) {
+        if (id === G.it) continue;
+        if (id === G.immune && now < G.immuneUntil) continue;   // no tag-backs
+        const p = H.positions.get(id);
+        if (!p || Math.abs(p[1] - itPos[1]) > 2) continue;
+        const d = Math.hypot(p[0] - itPos[0], p[2] - itPos[2]);
+        if (d < TAG_DIST && d < bestD) { best = id; bestD = d; }
+      }
+      if (best) { passIt(best, now, G.it); return; }
+    }
+    if (now - H.lastClock >= 500) {
+      H.lastClock = now;
+      const msg = { type: 'clock', left: G.endsAt - now, live: liveTotals(G, now) };
+      game.send(msg);
+      onClock(msg);
+    }
+  }
+
+  // ---------- everyone ----------
+  function onClock(msg) { clock = msg; clockAt = Date.now(); updateScoreboard(); }
+
+  function currentTimes() {
+    const G = view(), now = Date.now();
+    if (G.phase !== 'playing') return { left: 0, live: { ...(G.totals || {}) } };
+    if (clock) {
+      const dt = now - clockAt, live = { ...clock.live };
+      if (G.it) live[G.it] = (live[G.it] || 0) + dt;
+      return { left: Math.max(0, clock.left - dt), live };
+    }
+    return { left: Math.max(0, G.endsAt - now), live: liveTotals(G, now) };   // before the first clock message
+  }
+  const fmt = (ms) => (ms / 1000).toFixed(1) + 's';
+
+  function updateScoreboard() {
+    const G = view();
+    if (G.phase === 'lobby') { game.scoreboard(null); return; }
+    const { left, live } = currentTimes();
+    const idsShown = new Set([...Object.keys(G.totals || {}), ...(G.phase === 'playing' ? ids() : [])]);
+    const rows = [...idsShown].map((id) => ({ id, ms: live[id] || 0 })).sort((a, b) => a.ms - b.ms)
+      .map(({ id, ms }) => ({ name: (G.phase === 'playing' && id === G.it ? '🔴 ' : '') + nameOf(id) + (id === game.me.id ? ' (you)' : ''), score: fmt(ms) }));
+    if (G.phase === 'playing') {
+      const s = Math.ceil(left / 1000);
+      rows.unshift({ name: `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · time as IT`, score: '' });
+    }
+    game.scoreboard(rows);
+  }
+
+  let markerOn = false;
+  function syncWorld() {
+    const G = view();
+    if (G.phase === 'playing' && G.it) {
+      if (!markerOn) {
+        game.world.add('it-marker', { shape: 'cone', p: [0, -50, 0], size: 0.45, color: '#ff3b4e', glow: true, spin: 3, label: 'IT' });
+        game.world.add('it-ring', { shape: 'ring', p: [0, -50, 0], size: 0.6, color: '#ff3b4e', glow: true, opacity: 0.8, spin: -2 });
+        markerOn = true;
+      }
+      game.world.attach('it-marker', G.it, 2.4);
+      game.world.attach('it-ring', G.it, 2.05);
+    } else if (markerOn) {
+      game.world.remove('it-marker'); game.world.remove('it-ring'); markerOn = false;
+    }
+  }
+
+  let lastPanel = '';
+  function setPanel(cfg) { const k = JSON.stringify(cfg); if (k !== lastPanel) { lastPanel = k; game.setPanel(cfg); } }
+
+  function render() {
+    game.players.forEach((p) => { names[p.id] = p.name; });
+    const G = view();
+    const lobby = G.phase === 'lobby';
+    $('lobby').classList.toggle('hidden', !lobby);
+    $('over').classList.toggle('hidden', G.phase !== 'over');
+    $('who').innerHTML = 'Players: ' + game.players.map((p) => `<span><i class="dot" style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join('');
+    const enough = game.players.length >= 2;
+    $('start').textContent = G.phase === 'over' ? 'Play again' : 'Start round';
+    $('start').classList.toggle('hidden', !game.isHost || G.phase === 'playing');
+    $('start').disabled = !enough;
+    $('hint').textContent = G.phase === 'playing' ? ''
+      : !enough ? 'Waiting for players… Tag needs at least 2.'
+      : game.isHost ? '' : 'Waiting for the host to start…';
+    if (G.phase === 'over') {
+      const rows = Object.keys(G.totals || {}).map((id) => ({ id, ms: G.totals[id] })).sort((a, b) => a.ms - b.ms);
+      const best = rows.length ? rows[0].ms : 0;
+      const winners = rows.filter((r) => Math.abs(r.ms - best) < 50);
+      $('winner').textContent = (G.reason ? G.reason + ' ' : '') + (!rows.length ? 'No result.'
+        : winners.length > 1 ? `🤝 Tie: ${winners.map((w) => nameOf(w.id)).join(' & ')}`
+        : winners[0].id === game.me.id ? '🏆 You win!' : `🏆 ${nameOf(winners[0].id)} wins!`);
+      $('results').innerHTML = rows.map((r) => `<li class="${winners.includes(r) ? 'first' : ''}"><span>${esc(nameOf(r.id))}${r.id === game.me.id ? ' (you)' : ''}</span><b>${fmt(r.ms)} as IT</b></li>`).join('');
+      setPanel({ visible: true, width: 320, height: 340, position: 'right' });
+    } else if (lobby) {
+      setPanel({ visible: true, width: 320, height: 290, position: 'right' });
+    } else {
+      setPanel({ visible: false });
+    }
+    syncWorld();
+    updateScoreboard();
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  // ---------- events ----------
+  game.on('tick', ({ me, players }) => {
+    if (!H) return;
+    if (me && me.p) H.positions.set(game.me.id, me.p);
+    (players || []).forEach((p) => { if (p.id !== game.me.id && p.p) H.positions.set(p.id, p.p); });
+  });
+
+  let prev = view();
+  game.on('state', (key, value, fromId) => {
+    if (key !== 'tag' || !value) return;
+    if (H && fromId !== game.me.id) H.G = clone(value);   // another host briefly overlapped
+    const G = view();
+    if (G.phase === 'playing' && (prev.it !== G.it || prev.phase !== 'playing' || prev.n !== G.n)) {
+      clock = null;
+      if (prev.phase !== 'playing' || prev.n !== G.n) game.toast(G.it === game.me.id ? "You're IT! Tagging starts in 3 seconds…" : `${nameOf(G.it)} is IT — run! (3 second head start)`);
+      else if (!game.players.some((p) => p.id === prev.it)) game.toast(`${nameOf(prev.it)} left — ${G.it === game.me.id ? "you're" : nameOf(G.it) + ' is'} IT now`);
+      else game.toast(G.it === game.me.id ? `${nameOf(prev.it)} tagged you — you're IT!` : `${nameOf(prev.it)} tagged ${nameOf(G.it)}`);
+    }
+    if (G.phase === 'over' && prev.phase === 'playing') {
+      const rows = Object.keys(G.totals || {}).sort((a, b) => G.totals[a] - G.totals[b]);
+      const head = G.reason ? G.reason : 'Time!';
+      game.toast(rows.length ? `${head} ${nameOf(rows[0])} wins 🏆` : head);
+    }
+    prev = clone(G);
+    render();
+  });
+  game.on('message', (data) => { if (data && data.type === 'clock' && !game.isHost) onClock(data); });
+  game.on('players', render);
+  game.on('host', (isHost) => { if (isHost && !H) hostInit(); if (!isHost) hostStop(); render(); });
+  game.on('end', () => { hostStop(); game.world.clear(); game.scoreboard(null); });
+
+  // keep the HUD timer running smoothly between clock messages
+  setInterval(() => { if (view().phase === 'playing') updateScoreboard(); }, 250);
+
+  $('start').addEventListener('click', () => { if (game.isHost) hostStart(); });
+  $('leave').addEventListener('click', () => game.leave());
+
+  if (game.isHost) hostInit();
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-// main.js — HangoutVR client: renderer, game loop, movement, camera, networking glue.
+// main.js — Hangout client: renderer, game loop, movement, camera, networking glue.
 import * as THREE from 'three';
 import { Avatar } from './avatar.js';
 import { World } from './world.js';
@@ -6,13 +6,15 @@ import { Voice } from './voice.js';
 import { Net } from './net.js';
 import { Controls } from './controls.js';
 import { UI, fetchAssets } from './ui.js';
+import { Minigames } from './minigames.js';
+import { initShare } from './share.js';
 
 // ---------- constants ----------
 const WALK = 3, RUN = 6, JUMP_V = 7, GRAVITY = -20;
 const STEP_UP = 0.5, RADIUS = 0.35, EYE = 1.6;
 const KNEE = STEP_UP + 0.05, CHEST = 1.2;
 const NET_HZ = 15;
-const LS = { freeLook: 'hvr.freeLook', name: 'hvr.name', color: 'hvr.color', avatar: 'hvr.avatar', mic: 'hvr.mic', micDevice: 'hvr.micDevice', fp: 'hvr.firstPerson' };
+const LS = { freeLook: 'hangout.freeLook', name: 'hangout.name', color: 'hangout.color', avatar: 'hangout.avatar', mic: 'hangout.mic', micDevice: 'hangout.micDevice', fp: 'hangout.firstPerson' };
 
 const lsGet = (k, d = null) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} };
@@ -76,6 +78,7 @@ const ui = new UI({
   },
   onToggleView: () => toggleView(),
 });
+initShare({ ui });
 
 const controls = new Controls(renderer.domElement, {
   onToggleView: () => toggleView(),
@@ -102,6 +105,38 @@ function toggleView() {
 
 // ---------- networking ----------
 const net = new Net();
+
+// ---------- minigames (separate, sandboxed web pages; see docs/MINIGAMES.md) ----------
+// Movement modifiers a minigame may set (SDK v2: game.setMove / game.dash).
+const moveMods = { speed: 1, frozen: false, jump: true, dash: null };
+const minigames = new Minigames({
+  scene, net, ui, world, camera, canvas: renderer.domElement,
+  getMe: () => ({ id: me.id, name: me.name, color: me.color, p: [round2(me.pos.x), round2(me.pos.y), round2(me.pos.z)], r: me.facing, object3D: localAvatar?.object3D || null }),
+  getPlayers: () => {
+    const out = me.id ? [{ id: me.id, name: me.name, color: me.color, p: [round2(me.pos.x), round2(me.pos.y), round2(me.pos.z)], r: me.facing, object3D: localAvatar?.object3D || null }] : [];
+    for (const [id, r] of remotes) {
+      const o = r.avatar.object3D.position;
+      out.push({ id, name: r.peer.name, color: r.peer.color, p: [round2(o.x), round2(o.y), round2(o.z)], r: +r.peer.r || 0, object3D: r.avatar.object3D });
+    }
+    return out;
+  },
+  movement: {
+    dash: (dx, dz, distance, duration) => { moveMods.dash = { dx, dz, v: distance / duration, dur: duration, t: 0 }; },
+    set: (mods) => Object.assign(moveMods, mods),
+    reset: () => Object.assign(moveMods, { speed: 1, frozen: false, jump: true, dash: null }),
+  },
+  respawn: () => respawn(),
+  teleport: (p, yaw) => {
+    me.pos.set(p[0], p[1], p[2]);
+    me.velY = 0; me.onGround = false;
+    if (Number.isFinite(yaw)) { me.facing = yaw; safe(() => controls.setYaw?.(yaw)); }
+    safe(() => localAvatar?.setPose(me.pos, me.facing, false));
+    sendState(true);
+  },
+});
+net.on('mg', (msg) => minigames.handle(msg));
+net.on('welcome', (msg) => minigames.setSessions(msg.minigames || [], true));
+net.on('close', () => minigames.reset());
 
 net.on('status', ({ state }) => ui.setConnection(state));
 net.on('ping', ({ ms }) => ui.setPing(ms));
@@ -549,9 +584,9 @@ function updateMovement(dt) {
     mx = controls.moveX; mz = controls.moveZ; yaw = controls.yaw;
   }
   const typing = isTyping();
-  if (typing) { mx = 0; mz = 0; }
+  if (typing || moveMods.frozen) { mx = 0; mz = 0; }
 
-  const speed = controls.run ? RUN : WALK;
+  const speed = (controls.run ? RUN : WALK) * moveMods.speed;
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
   let vx = (fx * mz + rx * mx), vz = (fz * mz + rz * mx);
@@ -559,6 +594,12 @@ function updateMovement(dt) {
   if (vl > 1) { vx /= vl; vz /= vl; }
   vx *= speed; vz *= speed;
   me.moving = vl > 0.05;
+  if (moveMods.dash) {
+    const d = moveMods.dash;
+    d.t += dt;
+    if (d.t > d.dur) moveMods.dash = null;
+    else { vx = d.dx * d.v; vz = d.dz * d.v; me.moving = true; }
+  }
 
   // Horizontal move, axis-separated so we slide along walls.
   const dx = vx * dt, dz = vz * dt;
@@ -570,7 +611,7 @@ function updateMovement(dt) {
   me.facing = Math.atan2(Math.sin(me.facing), Math.cos(me.facing));
 
   // Jump + gravity + ground snap
-  const wantJump = (controls.consumeJump() || xrJump) && !typing;
+  const wantJump = (controls.consumeJump() || xrJump) && !typing && moveMods.jump && !moveMods.frozen;
   xrJump = false;
   if (wantJump && me.onGround) { me.velY = JUMP_V; me.onGround = false; }
   const prevY = me.pos.y;
@@ -685,6 +726,7 @@ function frame() {
     }
   }
 
+  safe(() => minigames.update(dt));
   renderer.render(scene, camera);
 }
 renderer.setAnimationLoop(frame);

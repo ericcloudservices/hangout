@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hangoutvr-test-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hangout-test-'));
 const PORT = process.env.TEST_PORT || '18443';
 const HTTP_PORT = process.env.TEST_HTTP_PORT || '18080';
 
@@ -26,7 +26,7 @@ const stop = () => { try { srv.kill('SIGTERM'); } catch { /* */ } fs.rmSync(tmp,
 try {
   await new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error('server did not start:\n' + log)), 30000);
-    const iv = setInterval(() => { if (log.includes('HangoutVR is running')) { clearTimeout(t); clearInterval(iv); resolve(); } }, 100);
+    const iv = setInterval(() => { if (log.includes('Hangout is running')) { clearTimeout(t); clearInterval(iv); resolve(); } }, 100);
     srv.once('exit', (c) => reject(new Error(`server exited (${c}):\n${log}`)));
   });
   process.env.BASE = `https://localhost:${PORT}`;

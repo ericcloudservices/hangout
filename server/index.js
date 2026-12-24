@@ -1,4 +1,4 @@
-// HangoutVR server: static files, upload API, WebSocket room, HTTPS with a self-signed cert.
+// Hangout server: static files, upload API, WebSocket room, HTTPS with a self-signed cert.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +9,8 @@ import { config } from './config.js';
 import { loadOrCreateCert, lanIPv4s } from './certs.js';
 import { createAssetStore, createUploadRouter } from './assets.js';
 import { createRoom } from './room.js';
+import { createMinigamesRouter } from './minigames.js';
+import { createShareRouter, startSharing } from './tunnel.js';
 
 const store = createAssetStore({ uploadsDir: config.UPLOADS_DIR });
 const room = createRoom({
@@ -49,6 +51,9 @@ app.get('/api/status', (req, res) => {
   res.json({ ok: true, players: room.playerCount, maxPlayers: config.MAX_PLAYERS, map: room.map });
 });
 app.use(createUploadRouter({ store, maxUploadMB: config.MAX_UPLOAD_MB }));
+app.use(createShareRouter());
+// Minigames: GET /api/minigames and the host's minigames/ folder at /minigames/ (CORS *). Not part of the main game.
+app.use(createMinigamesRouter({ dir: process.env.MINIGAMES_DIR ? path.resolve(process.env.MINIGAMES_DIR) : path.join(config.ROOT, 'minigames') }));
 app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Not found' }));
 
 // Uploaded models: content-addressed file names, so they can be cached forever.
@@ -71,7 +76,7 @@ app.use(express.static(config.PUBLIC_DIR, staticOpts));
 
 app.use((req, res) => {
   if (req.path === '/' && !fs.existsSync(path.join(config.PUBLIC_DIR, 'index.html'))) {
-    return res.status(503).type('text').send('HangoutVR server is running, but public/index.html is missing.');
+    return res.status(503).type('text').send('Hangout server is running, but public/index.html is missing.');
   }
   res.status(404).type('text').send('Not found');
 });
@@ -112,7 +117,7 @@ function printUrls(proto, port) {
   const portPart = (proto === 'https' && port === 443) || (proto === 'http' && port === 80) ? '' : `:${port}`;
   console.log('');
   console.log('  ┌──────────────────────────────────────────────────────────────');
-  console.log('  │  HangoutVR is running!  Share one of these URLs with friends:');
+  console.log('  │  Hangout is running!  Share one of these URLs with friends:');
   console.log('  │');
   for (const { ifname, address } of ips) {
     const note = /^(docker|br-|veth|virbr)/.test(ifname) ? '  (virtual interface)' : (/^100\./.test(address) || /tailscale/.test(ifname) ? '  (Tailscale)' : '');
@@ -165,12 +170,18 @@ async function main() {
     printUrls('http', port);
   }
 
+  const sharing = startSharing({
+    https: config.HTTPS, port: config.PORT, httpPort: config.HTTP_PORT, tunnel: config.TUNNEL,
+    publicUrl: config.PUBLIC_URL, cloudflaredPath: config.CLOUDFLARED_PATH, dataDir: config.DATA_DIR,
+  });
+
   let stopping = false;
   const shutdown = (sig) => {
     if (stopping) return;
     stopping = true;
     console.log(`\n[server] ${sig} received, shutting down`);
     room.close();
+    sharing.stop();
     for (const s of servers) { s.close(); s.closeAllConnections?.(); }
     setTimeout(() => process.exit(0), 500).unref();
   };

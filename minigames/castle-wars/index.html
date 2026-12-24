@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Castle Wars</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #eef1f7;
+         background: linear-gradient(160deg, #1b1f2e, #10131d); }
+  .wrap { padding: 16px 18px; }
+  h1 { margin: 0 0 4px; font-size: 22px; letter-spacing: .02em; }
+  h1 span { color: #ffcf5a; }
+  p { margin: 6px 0; opacity: .9; }
+  .box { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 3px 4px; }
+  td:first-child { white-space: nowrap; font-weight: 600; color: #ffcf5a; }
+  kbd { background: rgba(255,255,255,.14); border-radius: 5px; padding: 1px 6px; font: inherit; font-size: 12px; }
+  button { font: inherit; font-weight: 700; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer;
+           background: linear-gradient(135deg, #d9a227, #b8661c); color: #1b1208; }
+  button.secondary { background: rgba(255,255,255,.12); color: #eef1f7; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+  .muted { opacity: .7; font-size: 13px; }
+  .big { font-size: 28px; font-weight: 800; margin: 4px 0; }
+  .win { color: #8be38b; } .lose { color: #ff7a7a; }
+  ul { margin: 6px 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="lobby">
+    <h1>🏰 Castle <span>Wars</span></h1>
+    <p>Cross the field, get past the moat, storm the walls and <b>slay the king</b> in his throne room.
+       Warriors swarm the field and courtyard, archers rain arrows from the walls, and armoured knights guard the king.
+       It's meant to be hard: work together, block, and dodge.</p>
+    <div class="box">
+      <table>
+        <tr><td>Attack</td><td>Left click or <kbd>F</kbd></td></tr>
+        <tr><td>Block</td><td>Hold right click or <kbd>E</kbd> (uses stamina; blocks arrows too)</td></tr>
+        <tr><td>Dodge roll</td><td><kbd>Q</kbd> + a direction (<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>); you're untouchable mid-roll</td></tr>
+        <tr><td>Heal</td><td><kbd>R</kbd>: drink a potion (3 per life)</td></tr>
+        <tr><td>Move</td><td>The normal game controls (<kbd>Shift</kbd> runs, <kbd>Space</kbd> jumps)</td></tr>
+      </table>
+    </div>
+    <ul class="muted">
+      <li>Knights' shields stop most frontal hits: strike them from the side or behind.</li>
+      <li>The moat is freezing and hurts. Cross by the drawbridge; climb out on the ramps if you fall in.</li>
+      <li>Ramps inside the gate lead up onto the walls if you want to take out the archers.</li>
+      <li>3 lives each. Fallen enemies stay dead, so every push counts. If everyone runs out of lives, the castle wins.</li>
+    </ul>
+    <div class="row">
+      <button id="start">Storm the castle</button>
+      <span id="waiting" class="muted"></span>
+    </div>
+  </div>
+  <div id="result" hidden>
+    <h1>🏰 Castle <span>Wars</span></h1>
+    <div id="resultBig" class="big"></div>
+    <p id="resultText"></p>
+    <div class="row">
+      <button id="again">Play again</button>
+      <button id="exit" class="secondary">Back to the hangout</button>
+    </div>
+    <p id="againWait" class="muted"></p>
+  </div>
+</div>
+<script>
+(async function () {
+  'use strict';
+  const game = await Hangout.ready();
+  const W = game.world;
+
+  // ---------------------------------------------------------------------------
+  // Arena layout. The castle is built on a platform high above the normal map
+  // (y = 100) so it never collides with the hangout's own props.
+  // -z is "north", toward the castle. Camp (spawn) is in the south.
+  // ---------------------------------------------------------------------------
+  const B = 100;
+  const CAMP = [0, B + 0.6, 38];
+  const CAMP_Z = 30;                 // z above this = safe camp, enemies ignore you
+  const KEEP = { x0: -12.5, x1: 12.5, z0: -96.5, z1: -71.5 };
+  const ISLAND = { x0: -29, x1: 29, z0: -99, z1: -41 };
+  const MOAT = { x0: -37, x1: 37, z0: -107, z1: -33 };
+  const ARROW_SPEED = 30, ARROW_DMG = 12;
+
+  const P = {                         // player tuning
+    hp: 100, stamina: 100, potions: 3, lives: 3,
+    atkCost: 14, atkCd: 0.5, atkRange: 2.7, atkArc: 1.15, atkDmg: 22,
+    dodgeCost: 22, dodgeCd: 0.65, dodgeDist: 5, dodgeTime: 0.42, iframes: [0.02, 0.36],
+    regen: 34, regenDelay: 0.7, heal: 45, drinkTime: 1.1,
+  };
+  const TYPES = {
+    W: { hp: 40, speed: 3.3, dmg: 14, range: 1.9, windup: 0.55, cd: 1.4, aggro: 16, color: '#8b2f2f', size: 1.8, gear: { weapon: 'sword', helmet: false, cape: null } },
+    A: { hp: 30, dmg: ARROW_DMG, range: 55, color: '#3d5a2a', size: 1.75, gear: { weapon: 'bow', helmet: false } },
+    K: { hp: 130, speed: 2.7, dmg: 26, range: 2.3, windup: 0.85, cd: 1.7, aggro: 14, color: '#4a4f5c', size: 2.05, gear: { weapon: 'sword', shield: true, helmet: true, cape: '#7a1d1d', shieldColor: '#8a8f99' } },
+    B: { hp: 420, speed: 2.3, dmg: 38, range: 2.9, windup: 1.0, cd: 2.0, aggro: 14, color: '#5a1d6b', size: 2.5, gear: { weapon: 'axe', crown: true, cape: '#c9a227', skin: '#d9b48c' } },
+  };
+  const POSE = ['idle', 'walk', 'windup', 'attack', 'aim', 'dead', 'block'];
+
+  // Deterministic random so every player builds the same castle and enemy roster.
+  function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const R = rng(1337);
+
+  // ---------------------------------------------------------------------------
+  // Castle geometry (local-only world objects; `solid` ones you can stand on / bump into).
+  // ---------------------------------------------------------------------------
+  const castleOps = [];
+  let nId = 0;
+  function add(props) { castleOps.push({ op: 'add', id: 'c' + (nId++), props }); }
+  function boxAt(x0, x1, y0, y1, z0, z1, color, extra) {
+    add(Object.assign({ shape: 'box', p: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], size: [x1 - x0, y1 - y0, z1 - z0], color, solid: true }, extra || {}));
+  }
+  const GRASS = '#557a38', STONE = '#8f8a7e', DARK = '#6d685d', WOOD = '#6b4a2b';
+  // ground pieces around the moat
+  boxAt(-60, 60, B - 2, B, -33, 45, GRASS);
+  boxAt(-60, 60, B - 2, B, -125, -107, GRASS);
+  boxAt(-60, -37, B - 2, B, -107, -33, GRASS);
+  boxAt(37, 60, B - 2, B, -107, -33, GRASS);
+  boxAt(-31, 31, B - 2, B, -101, -39, '#a39b8b');                 // castle island / courtyard
+  boxAt(MOAT.x0, MOAT.x1, B - 4.2, B - 2.2, MOAT.z0, MOAT.z1, '#3b3628'); // moat bed
+  add({ shape: 'box', p: [0, B - 0.9, -70], size: [74, 0.1, 74], color: '#2f6f9a', opacity: 0.78 }); // water
+  // ramps out of the moat (outer bank only)
+  const ramp = (x, z, rotX, rotZ, len) => add({ shape: 'box', p: [x, B - 1.25, z], size: rotZ ? [len, 0.3, 3] : [3, 0.3, len], rot: [rotX, 0, rotZ], color: WOOD, solid: true });
+  ramp(-20, -35.6, -0.42, 0, 5.6); ramp(20, -35.6, -0.42, 0, 5.6);
+  ramp(-34.4, -80, 0, -0.42, 5.6); ramp(34.4, -80, 0, 0.42, 5.6);
+  // drawbridge
+  boxAt(-3.5, 3.5, B - 0.35, B + 0.05, -39.5, -32.5, WOOD);
+  // outer walls (7 m) with a gate in the south wall
+  const WH = B + 7;
+  boxAt(-31, -3.5, B, WH, -41, -39, STONE); boxAt(3.5, 31, B, WH, -41, -39, STONE);
+  boxAt(-3.5, 3.5, B + 4.6, WH, -41, -39, DARK);                    // gatehouse lintel
+  boxAt(-31, 31, B, WH, -101, -99, STONE);
+  boxAt(-31, -29, B, WH, -99, -41, STONE); boxAt(29, 31, B, WH, -99, -41, STONE);
+  for (let x = -30; x <= 30; x += 3) if (Math.abs(x) > 4) boxAt(x - 0.5, x + 0.5, WH, WH + 1, -39.6, -39, DARK); // merlons
+  for (const [x, z, d, h] of [[-30, -40, 6, 11], [30, -40, 6, 11], [-30, -100, 6, 11], [30, -100, 6, 11], [-5.5, -40, 4, 9.5], [5.5, -40, 4, 9.5]]) {
+    add({ shape: 'cylinder', p: [x, B + h / 2, z], size: [d, h, d], color: DARK, solid: true });
+    add({ shape: 'cone', p: [x, B + h + 1.6, z], size: [d + 0.6, 3.2, d + 0.6], color: '#7a2f2f' });
+  }
+  // ramps up onto the south wall walk (inside the courtyard)
+  add({ shape: 'box', p: [-17, B + 3.35, -42.6], size: [17.6, 0.3, 2.6], rot: [0, 0, 0.413], color: WOOD, solid: true });
+  add({ shape: 'box', p: [17, B + 3.35, -42.6], size: [17.6, 0.3, 2.6], rot: [0, 0, -0.413], color: WOOD, solid: true });
+  // the keep / throne room
+  const KH = B + 9;
+  boxAt(-14, -2.5, B, KH, -71.5, -70, STONE); boxAt(2.5, 14, B, KH, -71.5, -70, STONE);
+  boxAt(-2.5, 2.5, B + 4.2, KH, -71.5, -70, DARK);
+  boxAt(-14, 14, B, KH, -98, -96.5, STONE);
+  boxAt(-14, -12.5, B, KH, -96.5, -71.5, STONE); boxAt(12.5, 14, B, KH, -96.5, -71.5, STONE);
+  add({ shape: 'box', p: [0, B + 0.02, -82], size: [3, 0.04, 22], color: '#8e1f2a' });     // carpet
+  boxAt(-5, 5, B, B + 0.5, -95, -89, '#6e6a60');                                          // dais
+  boxAt(-1.2, 1.2, B + 0.5, B + 1.1, -94.5, -93, '#c9a227');                               // throne seat
+  boxAt(-1.2, 1.2, B + 1.1, B + 4, -95, -94.4, '#c9a227');                                 // throne back
+  for (const z of [-76, -82, -88]) for (const x of [-7, 7]) add({ shape: 'cylinder', p: [x, B + 4.5, z], size: [1.2, 9, 1.2], color: '#a7a092', solid: true });
+  for (const [x, z] of [[-12.3, -80], [12.3, -80], [-12.3, -90], [12.3, -90]]) {
+    add({ shape: 'box', p: [x, B + 5, z], size: [0.1, 3.5, 1.6], color: '#8e1f2a' });
+    add({ shape: 'sphere', p: [x > 0 ? x - 0.4 : x + 0.4, B + 3, z + 2.5], size: 0.35, color: '#ffb84d', glow: true });
+  }
+  // courtyard props
+  for (const [x, z] of [[-20, -55], [21, -60], [-22, -85], [20, -88], [-8, -50], [9, -52]]) boxAt(x - 1, x + 1, B, B + 1.4, z - 1, z + 1, WOOD);
+  add({ shape: 'cylinder', p: [-18, B + 0.6, -66], size: [2.6, 1.2, 2.6], color: DARK, solid: true });
+  add({ shape: 'cylinder', p: [-18, B + 1.25, -66], size: [2.1, 0.1, 2.1], color: '#2f6f9a' });
+  // field cover (rocks / barricades) against arrows
+  for (let i = 0; i < 12; i++) {
+    const x = (R() * 2 - 1) * 45, z = -28 + R() * 50;
+    if (Math.abs(x) < 6 && z > 14) continue;
+    const w = 1.5 + R() * 2.5, h = 1.2 + R() * 1.4;
+    add({ shape: 'box', p: [x, B + h / 2, z], size: [w, h, 0.8 + R() * 1.2], r: R() * Math.PI, color: '#7c776c', solid: true });
+  }
+  // camp
+  for (const [x, z, c] of [[-8, 40, '#b5562b'], [8, 41, '#2b6cb5'], [0, 43, '#5b2bb5']]) add({ shape: 'cone', p: [x, B + 1.3, z], size: [3.6, 2.6, 3.6], color: c, solid: true });
+  add({ shape: 'sphere', p: [0, B + 0.4, 35], size: 0.8, color: '#ff8a2b', glow: true, label: 'Camp (safe)' });
+  add({ shape: 'text', p: [0, B + 6, 30], size: 1.2, text: '🏰 Castle Wars', color: '#ffd36b' });
+
+  // ---------------------------------------------------------------------------
+  // Enemy roster (same on every client). Index = id.
+  // ---------------------------------------------------------------------------
+  const enemies = [];
+  function mk(type, zone, x, z, y) {
+    const t = TYPES[type];
+    enemies.push({ i: enemies.length, type, zone, home: [x, z], x, z, y: y ?? heightAt(x, z, type), hp: t.hp, max: t.hp, yaw: 0, pose: 0,
+      st: 'idle', t: 0, cd: R() * 2, tgt: null, deadAt: 0, rendered: null });
+  }
+  function heightAt(x, z, type) {
+    if (type === 'A') return WH;
+    if (x > -5 && x < 5 && z > -95 && z < -89) return B + 0.5;
+    return B;
+  }
+  for (let i = 0; i < 16; i++) mk('W', 'field', (R() * 2 - 1) * 40, -26 + R() * 40);
+  for (let i = 0; i < 14; i++) {
+    let x, z;
+    do { x = (R() * 2 - 1) * 26; z = -44 - R() * 52; } while (x > -16 && x < 16 && z < -68);
+    mk('W', 'court', x, z);
+  }
+  for (const x of [-27, -21, -14, -8, 8, 14, 21, 27]) mk('A', 'wall', x, -40);
+  for (const [x, z] of [[-30, -55], [-30, -78], [30, -55], [30, -78]]) mk('A', 'wall', x, z);
+  for (const [x, z] of [[-6, -76], [6, -76], [-8, -84], [8, -84], [-4, -90.5], [4, -90.5]]) mk('K', 'keep', x, z);
+  mk('B', 'keep', 0, -92);
+  const KING = enemies.length - 1;
+
+  // ---------------------------------------------------------------------------
+  // Local state
+  // ---------------------------------------------------------------------------
+  const me = { hp: P.hp, st: P.stamina, potions: P.potions, lives: P.lives, out: false, dead: false, kills: 0,
+               blocking: false, dodgeT: -1, lastAct: 0, atkReady: 0, dodgeReady: 0, drinkUntil: 0, staggerUntil: 0,
+               pos: [0, 0, 0], r: 0, arrived: false };
+  const keys = {};
+  let round = game.state.round || { phase: 'lobby', id: 0 };
+  let myRoundId = 0;
+  let now = performance.now() / 1000;
+  let built = false;
+  let feedback = { text: '', until: 0 };
+  let big = { text: '', color: '', until: 0 };
+  let players = {};        // id -> {p, r, vel}
+  const arrows = new Map(); // id -> {o, v, t0, rendered}
+  const swings = new Map(); // playerId -> start time
+  const blockers = new Map(); // playerId -> bool
+  let lastStatusSent = 0, statusDirty = true;
+  let arrowSeq = 0;
+
+  const dom = (id) => document.getElementById(id);
+  const inRect = (x, z, r, pad = 0) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
+  const angDiff = (a, b) => { let d = a - b; return Math.atan2(Math.sin(d), Math.cos(d)); };
+  const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
+  const plState = (id) => game.state['pl:' + id] || null;
+  const isParticipant = (id) => game.players.some((p) => p.id === id);
+  const nameOf = (id) => (game.players.find((p) => p.id === id) || {}).name || 'Someone';
+  const playing = () => round.phase === 'playing';
+
+  function say(text, secs = 1.2) { feedback = { text, until: now + secs }; }
+  function shout(text, color, secs = 2.5) { big = { text, color, until: now + secs }; }
+
+  // ---------------------------------------------------------------------------
+  // Building / clearing the arena
+  // ---------------------------------------------------------------------------
+  function buildArena() {
+    if (built) return;
+    built = true;
+    for (let i = 0; i < castleOps.length; i += 150) W.batch(castleOps.slice(i, i + 150));
+    const ops = [];
+    for (const e of enemies) {
+      const t = TYPES[e.type];
+      ops.push({ op: 'add', id: 'e' + e.i, props: { shape: 'humanoid', p: [e.x, e.y, e.z], r: e.yaw, size: t.size, color: t.color, gear: t.gear,
+        smooth: true, pose: e.hp > 0 ? 'idle' : 'dead', visible: e.hp > 0, label: e.type === 'B' ? '👑 The King' : '' } });
+      e.rendered = { x: e.x, z: e.z, y: e.y, yaw: e.yaw, pose: e.pose, hp: e.hp, flash: 0, visible: e.hp > 0 };
+    }
+    W.batch(ops);
+    syncGear();
+  }
+
+  // Swords and shields carried by every participant (attached to their avatar).
+  const geared = new Set();
+  function syncGear() {
+    if (!built) return;
+    const ids = new Set(game.players.map((p) => p.id));
+    for (const id of ids) {
+      if (geared.has(id)) continue;
+      geared.add(id);
+      W.add('sw:' + id, { shape: 'box', size: [0.08, 0.08, 1.05], color: '#cfd6de', p: [0, 0, 0] });
+      W.attach('sw:' + id, id, 0, { offset: [0.42, 1.05, -0.45], followYaw: true });
+      W.add('sh:' + id, { shape: 'box', size: [0.62, 0.74, 0.08], color: '#7b5a34', p: [0, 0, 0] });
+      W.attach('sh:' + id, id, 0, { offset: [-0.48, 1.05, -0.18], followYaw: true });
+    }
+    for (const id of [...geared]) if (!ids.has(id)) { geared.delete(id); W.remove('sw:' + id); W.remove('sh:' + id); }
+  }
+  function setSwordPose(id, phase) {        // phase: null = resting, 0..1 = slash progress
+    if (phase == null) { W.attach('sw:' + id, id, 0, { offset: [0.42, 1.05, -0.45], followYaw: true }); W.update('sw:' + id, { r: 0 }); return; }
+    const a = 1.25 - 2.5 * phase;             // sweep from right to left in front of the player
+    W.attach('sw:' + id, id, 0, { offset: [-Math.sin(a) * 0.85, 1.15, -Math.cos(a) * 0.85], followYaw: true });
+    W.update('sw:' + id, { r: a });
+  }
+  function setShieldPose(id, up) {
+    W.attach('sh:' + id, id, 0, { offset: up ? [0, 1.15, -0.6] : [-0.48, 1.05, -0.18], followYaw: true });
+  }
+
+  // ---------------------------------------------------------------------------
+  // UI: lobby / results panel, HUD, scoreboard
+  // ---------------------------------------------------------------------------
+  function renderPanel() {
+    const ph = round.phase;
+    dom('lobby').hidden = ph !== 'lobby';
+    dom('result').hidden = !(ph === 'won' || ph === 'lost');
+    dom('start').disabled = !game.isHost;
+    dom('waiting').textContent = game.isHost ? `${game.players.length} player(s) ready` : 'Waiting for the host to start…';
+    dom('again').disabled = !game.isHost;
+    dom('againWait').textContent = game.isHost ? '' : 'The host can start another round.';
+    if (ph === 'won' || ph === 'lost') {
+      dom('resultBig').textContent = ph === 'won' ? 'The king is slain!' : 'The castle holds…';
+      dom('resultBig').className = 'big ' + (ph === 'won' ? 'win' : 'lose');
+      dom('resultText').textContent = round.text || '';
+    }
+    game.setPanel(ph === 'playing' ? { visible: false } : { visible: true, width: 470, height: ph === 'lobby' ? 560 : 300, position: 'center' });
+  }
+  function renderHud() {
+    if (!playing() || !isParticipant(game.me.id)) { game.hud(null); return; }
+    const alive = enemies.filter((e) => e.hp > 0);
+    const cnt = (t) => alive.filter((e) => e.type === t).length;
+    const king = enemies[KING];
+    let text = feedback.until > now ? feedback.text
+      : `🧪 ${me.potions}  ·  ♥ ${me.lives} ${me.lives === 1 ? 'life' : 'lives'}  ·  ⚔ ${cnt('W')} warriors · 🏹 ${cnt('A')} archers · 🛡 ${cnt('K')} knights`;
+    if (me.out) text = 'Out of lives: cheer your team on from the camp!';
+    game.hud({
+      bars: [
+        { label: 'Health', value: me.hp, max: P.hp, color: '#e5484d' },
+        { label: 'Stamina', value: me.st, max: P.stamina, color: '#46c46b' },
+        ...(king.hp < king.max || inRect(me.pos[0], me.pos[2], KEEP, 2) ? [{ label: '👑 King', value: king.hp, max: king.max, color: '#c9a227' }] : []),
+      ],
+      text,
+      big: big.until > now ? big.text : '',
+      bigColor: big.color || undefined,
+    });
+  }
+  let lastBoard = '';
+  function renderBoard() {
+    if (round.phase === 'lobby') { if (lastBoard) { game.scoreboard(null); lastBoard = ''; } return; }
+    const rows = game.players.map((p) => {
+      const s = plState(p.id) || { hp: P.hp, l: P.lives, k: 0 };
+      return { name: p.name + (p.id === game.me.id ? ' (you)' : ''), score: s.out ? `💀 out · ⚔${s.k || 0}` : `❤${Math.max(0, Math.round(s.hp))} ×${s.l} ⚔${s.k || 0}` };
+    });
+    rows.push({ name: '👑 King', score: enemies[KING].hp > 0 ? `${Math.round(enemies[KING].hp)} HP` : 'slain' });
+    rows.push({ name: 'Enemies left', score: enemies.filter((e) => e.hp > 0).length });
+    const key = JSON.stringify(rows);
+    if (key !== lastBoard) { lastBoard = key; game.scoreboard(rows); }
+  }
+
+  function sendStatus(force) {
+    if (!statusDirty && !force) return;
+    if (!force && now - lastStatusSent < 0.25) return;
+    lastStatusSent = now; statusDirty = false;
+    game.setState('pl:' + game.me.id, { hp: Math.round(me.hp), l: me.lives, out: me.out, dead: me.dead, k: me.kills });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Round flow
+  // ---------------------------------------------------------------------------
+  function resetEnemies() {
+    for (const e of enemies) { const t = TYPES[e.type]; Object.assign(e, { x: e.home[0], z: e.home[1], y: heightAt(e.home[0], e.home[1], e.type), hp: t.hp, yaw: 0, pose: 0, st: 'idle', t: 0, cd: Math.random() * 2, tgt: null, deadAt: 0 }); }
+  }
+  function enterRound() {
+    myRoundId = round.id;
+    Object.assign(me, { hp: P.hp, st: P.stamina, potions: P.potions, lives: P.lives, out: false, dead: false, kills: 0, blocking: false, dodgeT: -1, drinkUntil: 0, staggerUntil: 0 });
+    resetEnemies();
+    for (const e of enemies) renderEnemy(e, true);
+    clearArrows();
+    buildArena();
+    game.setTickRate(30);
+    game.setMove({ speed: 1, frozen: false, jump: true });
+    me.arrived = false;
+    game.teleport([CAMP[0] + (Math.random() * 4 - 2), CAMP[1], CAMP[2]], 0);
+    statusDirty = true; sendStatus(true);
+    shout('Storm the castle!', '#ffd36b', 2.5);
+  }
+  function hostStart() {
+    if (!game.isHost) return;
+    game.setState('round', { phase: 'playing', id: Date.now(), start: Date.now() });
+  }
+  dom('start').onclick = hostStart;
+  dom('again').onclick = hostStart;
+  dom('exit').onclick = () => game.leave();
+
+  function onRound(r) {
+    round = r || { phase: 'lobby', id: 0 };
+    if (round.phase === 'playing' && round.id !== myRoundId) enterRound();
+    if (round.phase === 'won') { shout('VICTORY', '#8be38b', 5); clearArrows(); game.setMove({ speed: 1, frozen: false }); }
+    if (round.phase === 'lost') { shout('DEFEAT', '#ff7a7a', 5); clearArrows(); game.setMove({ speed: 1, frozen: false }); }
+    renderPanel(); renderHud(); renderBoard();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Enemies: rendering (all clients) and AI (host only)
+  // ---------------------------------------------------------------------------
+  const pendingOps = [];
+  function renderEnemy(e, force) {
+    const r = e.rendered;
+    if (!r) return;
+    const props = {};
+    const alive = e.hp > 0;
+    if (force || Math.abs(r.x - e.x) > 0.03 || Math.abs(r.z - e.z) > 0.03 || Math.abs(r.y - e.y) > 0.03) { props.p = [e.x, e.y, e.z]; r.x = e.x; r.z = e.z; r.y = e.y; }
+    if (force || Math.abs(angDiff(r.yaw, e.yaw)) > 0.03) { props.r = e.yaw; r.yaw = e.yaw; }
+    const pose = alive ? e.pose : 5;
+    if (force || r.pose !== pose) { props.pose = POSE[pose]; r.pose = pose; }
+    if (!force && e.hp < r.hp) { r.flash++; props.flash = r.flash; }
+    r.hp = e.hp;
+    if (alive) e.deadAt = 0;
+    if (alive && !r.visible) { props.visible = true; r.visible = true; }
+    if (!alive && !e.deadAt) e.deadAt = now;
+    if (!alive && r.visible && (force || now - e.deadAt > 5)) { props.visible = false; r.visible = false; }
+    if (Object.keys(props).length) pendingOps.push({ op: 'update', id: 'e' + e.i, props });
+  }
+
+  function validTargets() {
+    const out = [];
+    for (const p of game.players) {
+      const pl = players[p.id];
+      if (!pl) continue;
+      const s = plState(p.id);
+      if (s && (s.out || s.dead || s.hp <= 0)) continue;
+      const [x, y, z] = pl.p;
+      if (y < B - 3 || z > CAMP_Z) continue;
+      out.push({ id: p.id, x, y, z, vel: pl.vel || [0, 0, 0] });
+    }
+    return out;
+  }
+  function zoneAllows(e, t) {
+    if (e.zone === 'field') return t.z > -34 && t.z < CAMP_Z && t.y < B + 3;
+    if (e.zone === 'court') return inRect(t.x, t.z, ISLAND, 0.5) && t.y < B + 3 && !inRect(t.x, t.z, KEEP, 0.5);
+    if (e.zone === 'keep') return inRect(t.x, t.z, KEEP, 1.5);
+    return false;
+  }
+  function clampZone(e) {
+    if (e.zone === 'field') { e.x = Math.max(-55, Math.min(55, e.x)); e.z = Math.max(-31, Math.min(CAMP_Z - 2, e.z)); }
+    else if (e.zone === 'court') {
+      e.x = Math.max(-28.2, Math.min(28.2, e.x)); e.z = Math.max(-98.2, Math.min(-41.8, e.z));
+      if (e.x > -14.8 && e.x < 14.8 && e.z > -98.8 && e.z < -69.2) {     // keep the courtyard troops out of the keep walls
+        const dS = -69.2 - e.z, dW = e.x + 14.8, dE = 14.8 - e.x;
+        if (dS <= dW && dS <= dE) e.z = -69.2; else if (dW < dE) e.x = -14.8; else e.x = 14.8;
+      }
+    } else if (e.zone === 'keep') { e.x = Math.max(-11.8, Math.min(11.8, e.x)); e.z = Math.max(-95.8, Math.min(-72.2, e.z)); }
+    e.y = heightAt(e.x, e.z, e.type);
+  }
+
+  let aiAcc = 0, sendAcc = 0;
+  function hostAI(dt) {
+    const targets = validTargets();
+    const king = enemies[KING];
+    const enraged = king.hp > 0 && king.hp < king.max * 0.5;
+    for (const e of enemies) {
+      if (e.hp <= 0) continue;
+      const T = TYPES[e.type];
+      e.cd -= dt;
+      if (e.type === 'A') {
+        let best = null, bd = T.range;
+        for (const t of targets) {
+          if (inRect(t.x, t.z, KEEP, 0.5)) continue;               // the keep's walls shelter you
+          const d = Math.hypot(t.x - e.x, t.z - e.z);
+          if (d < bd) { bd = d; best = t; }
+        }
+        e.pose = best ? 4 : 0;
+        if (best) {
+          e.yaw = yawTo(best.x - e.x, best.z - e.z);
+          if (e.cd <= 0) { fireArrow(e, best); e.cd = 2.3 + Math.random() * 1.8; }
+        }
+        continue;
+      }
+      const speed = T.speed * (e.type === 'B' && enraged ? 1.35 : 1);
+      const windup = T.windup * (e.type === 'B' && enraged ? 0.7 : 1);
+      if (e.st === 'windup') {
+        e.t -= dt;
+        const tg = targets.find((t) => t.id === e.tgt);
+        if (tg) e.yaw += angDiff(yawTo(tg.x - e.x, tg.z - e.z), e.yaw) * Math.min(1, dt * 3); // slow tracking: dodge sideways!
+        if (e.t <= 0) {
+          game.send({ k: 'st', i: e.i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), y: +e.y.toFixed(2), ry: +e.yaw.toFixed(3), rg: T.range, d: T.dmg });
+          handleStrike({ i: e.i, x: e.x, z: e.z, y: e.y, ry: e.yaw, rg: T.range, d: T.dmg });
+          e.st = 'recover'; e.t = 0.45; e.pose = 3;
+        }
+        continue;
+      }
+      if (e.st === 'recover') { e.t -= dt; if (e.t <= 0) { e.st = 'idle'; e.cd = T.cd; e.pose = 0; } continue; }
+      // pick a target
+      let best = null, bd = T.aggro;
+      for (const t of targets) {
+        if (!zoneAllows(e, t)) continue;
+        const d = Math.hypot(t.x - e.x, t.z - e.z);
+        if (d < bd) { bd = d; best = t; }
+      }
+      let gx = e.home[0], gz = e.home[1];
+      if (best) {
+        e.tgt = best.id; gx = best.x; gz = best.z;
+        if (bd <= T.range * 0.9 && e.cd <= 0 && Math.abs(best.y - e.y) < 2) {
+          e.st = 'windup'; e.t = windup; e.pose = 2; e.yaw = yawTo(best.x - e.x, best.z - e.z);
+          continue;
+        }
+      } else e.tgt = null;
+      const dx = gx - e.x, dz = gz - e.z, d = Math.hypot(dx, dz);
+      const stopAt = best ? T.range * 0.75 : 0.3;
+      if (d > stopAt) {
+        const step = Math.min(d - stopAt, speed * dt);
+        e.x += dx / d * step; e.z += dz / d * step;
+        e.yaw = yawTo(dx, dz);
+        e.pose = e.type === 'K' && best ? 6 : 1;
+      } else { e.pose = e.type === 'K' && best ? 6 : 0; if (best) e.yaw = yawTo(dx, dz); }
+    }
+    // keep the swarm from stacking into one blob
+    for (let a = 0; a < enemies.length; a++) {
+      const A = enemies[a];
+      if (A.hp <= 0 || A.type === 'A') continue;
+      for (let b = a + 1; b < enemies.length; b++) {
+        const Bn = enemies[b];
+        if (Bn.hp <= 0 || Bn.type === 'A' || Bn.zone !== A.zone) continue;
+        const dx = Bn.x - A.x, dz = Bn.z - A.z, d = Math.hypot(dx, dz), min = A.type === 'B' || Bn.type === 'B' ? 1.6 : 1.0;
+        if (d > 0.001 && d < min) { const push = (min - d) / 2; A.x -= dx / d * push; A.z -= dz / d * push; Bn.x += dx / d * push; Bn.z += dz / d * push; }
+      }
+    }
+    for (const e of enemies) if (e.hp > 0 && e.type !== 'A') clampZone(e);
+    // defeat: every participant is out of lives
+    const sts = game.players.map((p) => plState(p.id));
+    if (game.players.length && sts.every((s) => s && s.out)) endRound('lost', 'Every attacker has fallen. The king laughs from his throne.');
+  }
+  function broadcastEnemies() {
+    const e = enemies.map((n) => [n.i, Math.round(n.x * 100) / 100, Math.round(n.z * 100) / 100, Math.max(0, Math.round(n.hp)), n.pose, Math.round(n.yaw * 100) / 100]);
+    game.send({ k: 'en', e });
+  }
+  function onEnemies(list) {
+    for (const [i, x, z, hp, pose, yaw] of list) {
+      const e = enemies[i];
+      if (!e) continue;
+      e.x = x; e.z = z; e.hp = hp; e.pose = pose; e.yaw = yaw; e.y = heightAt(x, z, e.type);
+    }
+  }
+  function applyHits(hits, fromId) {
+    const src = players[fromId];
+    for (const [i, dmg] of hits) {
+      const e = enemies[i];
+      if (!e || e.hp <= 0 || !(dmg > 0)) continue;
+      let d = Math.min(dmg, 60);
+      if (src && Math.hypot(src.p[0] - e.x, src.p[2] - e.z) > 6) continue;   // too far away to be real
+      if (e.type === 'K' && src && e.st !== 'windup') {
+        const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
+        const tx = src.p[0] - e.x, tz = src.p[2] - e.z, tl = Math.hypot(tx, tz) || 1;
+        if ((fx * tx + fz * tz) / tl > 0.35) d *= 0.25;                     // hit the shield
+      }
+      e.hp -= d;
+      if (e.hp <= 0) {
+        e.hp = 0;
+        game.send({ k: 'kill', i, by: fromId });
+        onKill(i, fromId);
+        if (i === KING) {
+          const secs = Math.round((Date.now() - (round.start || Date.now())) / 1000);
+          endRound('won', `${nameOf(fromId)} struck the final blow after ${Math.floor(secs / 60)}m ${secs % 60}s.`);
+        }
+      }
+    }
+  }
+  function onKill(i, by) { if (by === game.me.id) { me.kills++; statusDirty = true; } if (i === KING) shout('THE KING IS SLAIN', '#ffd36b', 5); }
+  function endRound(phase, text) {
+    if (!game.isHost || round.phase !== 'playing') return;
+    broadcastEnemies();
+    game.setState('round', { phase, id: round.id, start: round.start, text });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Arrows
+  // ---------------------------------------------------------------------------
+  function fireArrow(e, t) {
+    const sx = e.x, sy = e.y + 1.5, sz = e.z;
+    let tx = t.x, ty = t.y + 1.1, tz = t.z;
+    const dist = Math.hypot(tx - sx, ty - sy, tz - sz);
+    const lead = dist / ARROW_SPEED;
+    tx += t.vel[0] * lead * 0.8; tz += t.vel[2] * lead * 0.8;               // archers lead their target
+    tx += (Math.random() - 0.5) * 1.4; tz += (Math.random() - 0.5) * 1.4;
+    const dx = tx - sx, dy = ty - sy, dz = tz - sz, l = Math.hypot(dx, dy, dz) || 1;
+    const msg = { k: 'ar', id: game.me.id.slice(0, 4) + (arrowSeq++), o: [+sx.toFixed(2), +sy.toFixed(2), +sz.toFixed(2)], v: [+(dx / l * ARROW_SPEED).toFixed(2), +(dy / l * ARROW_SPEED).toFixed(2), +(dz / l * ARROW_SPEED).toFixed(2)] };
+    game.send(msg); spawnArrow(msg);
+  }
+  function spawnArrow(m) {
+    if (arrows.has(m.id) || !built) return;
+    arrows.set(m.id, { o: m.o, v: m.v, t0: now, last: m.o.slice() });
+    pendingOps.push({ op: 'add', id: 'ar' + m.id, props: { shape: 'cylinder', size: [0.06, 0.9, 0.06], color: '#d8c29a', p: m.o, dir: m.v, vel: m.v } });
+  }
+  function removeArrow(id) { if (arrows.delete(id)) pendingOps.push({ op: 'remove', id: 'ar' + id }); }
+  function clearArrows() { for (const id of [...arrows.keys()]) removeArrow(id); }
+  function updateArrows() {
+    const [px, py, pz] = me.pos;
+    for (const [id, a] of arrows) {
+      const t = now - a.t0;
+      const cur = [a.o[0] + a.v[0] * t, a.o[1] + a.v[1] * t, a.o[2] + a.v[2] * t];
+      if (t > 3 || cur[1] < B - 4) { removeArrow(id); continue; }
+      if (!me.dead && !me.out && isParticipant(game.me.id)) {
+        // closest point on this frame's arrow segment to my body centre
+        const ax = a.last[0], ay = a.last[1], az = a.last[2];
+        const sx = cur[0] - ax, sy = cur[1] - ay, sz = cur[2] - az;
+        const cx = px - ax, cy = py + 0.95 - ay, cz = pz - az;
+        const L = sx * sx + sy * sy + sz * sz || 1;
+        const u = Math.max(0, Math.min(1, (cx * sx + cy * sy + cz * sz) / L));
+        const qx = ax + sx * u - px, qy = ay + sy * u - (py + 0.95), qz = az + sz * u - pz;
+        if (Math.hypot(qx, qz) < 0.5 && Math.abs(qy) < 1.0) {
+          const res = takeHit(ARROW_DMG, a.o[0], a.o[2], 'arrow');
+          if (res !== 'dodged') { game.send({ k: 'ag', id }); removeArrow(id); continue; }
+        }
+      }
+      a.last = cur;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Player combat (each client handles its own player)
+  // ---------------------------------------------------------------------------
+  function canAct() { return playing() && isParticipant(game.me.id) && !me.dead && !me.out && now > me.staggerUntil && now > me.drinkUntil; }
+  function useStamina(n) { me.st = Math.max(0, me.st - n); me.lastAct = now; }
+  function attack() {
+    if (!canAct() || me.dodgeT >= 0 || now < me.atkReady) return;
+    if (me.st < 6) { say('Too tired!'); return; }
+    useStamina(P.atkCost);
+    me.atkReady = now + P.atkCd;
+    game.send({ k: 'sw', id: game.me.id });
+    swings.set(game.me.id, now);
+    setTimeout(resolveSwing, 120);
+  }
+  function resolveSwing() {
+    if (me.dead) return;
+    const [px, py, pz] = me.pos;
+    const hits = [];
+    let shielded = false;
+    for (const e of enemies) {
+      if (e.hp <= 0) continue;
+      const dx = e.x - px, dz = e.z - pz, d = Math.hypot(dx, dz);
+      const reach = P.atkRange + (e.type === 'B' ? 0.6 : 0);
+      if (d > reach || Math.abs(e.y - py) > 2.2) continue;
+      if (d > 0.6 && Math.abs(angDiff(yawTo(dx, dz), me.r)) > P.atkArc) continue;
+      hits.push([e.i, P.atkDmg]);
+      if (e.type === 'K' && e.pose !== 2) {
+        const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
+        if ((fx * -dx + fz * -dz) / (d || 1) > 0.35) shielded = true;
+      }
+      if (hits.length >= 3) break;
+    }
+    if (!hits.length) return;
+    say(shielded ? '🛡 Blocked by the shield: hit them from the side!' : '⚔ Hit!', shielded ? 1.6 : 0.5);
+    if (game.isHost) applyHits(hits, game.me.id); else game.send({ k: 'hit', h: hits });
+  }
+  function dodge() {
+    if (!canAct() || me.dodgeT >= 0 || now < me.dodgeReady) return;
+    if (me.st < 8) { say('Too tired to roll!'); return; }
+    useStamina(P.dodgeCost);
+    let fx = 0, fz = 0;
+    if (keys.KeyW || keys.ArrowUp) fz -= 1;
+    if (keys.KeyS || keys.ArrowDown) fz += 1;
+    if (keys.KeyA) fx -= 1;
+    if (keys.KeyD) fx += 1;
+    if (!fx && !fz) fz = 1;                       // no direction held: roll backwards
+    const r = me.r, c = Math.cos(r), s = Math.sin(r);
+    const wx = fx * c + fz * s, wz = -fx * s + fz * c;   // local (x right, +z back) -> world
+    game.dash(wx, wz, P.dodgeDist, P.dodgeTime);
+    me.dodgeT = 0;
+    me.dodgeReady = now + P.dodgeCd;
+  }
+  function drink() {
+    if (!canAct() || me.dodgeT >= 0) return;
+    if (me.potions <= 0) { say('No potions left!'); return; }
+    if (me.hp >= P.hp) { say('Already at full health'); return; }
+    me.potions--;
+    me.drinkUntil = now + P.drinkTime;
+    game.setMove({ speed: 0.3 });
+    say('🧪 Drinking…', P.drinkTime);
+    setTimeout(() => { if (!me.dead) { me.hp = Math.min(P.hp, me.hp + P.heal); statusDirty = true; say(`+${P.heal} health`); } game.setMove({ speed: me.blocking ? 0.45 : 1 }); }, P.drinkTime * 1000);
+  }
+  function setBlocking(on) {
+    on = !!on && canAct() && me.dodgeT < 0;
+    if (on === me.blocking) return;
+    me.blocking = on;
+    game.setMove({ speed: on ? 0.45 : 1 });
+    setShieldPose(game.me.id, on);
+    game.send({ k: 'bl', id: game.me.id, on });
+  }
+  function inIframes() { return me.dodgeT >= P.iframes[0] && me.dodgeT <= P.iframes[1]; }
+  function takeHit(dmg, sx, sz, kind) {
+    if (me.dead || me.out || !playing()) return 'dodged';
+    if (inIframes()) { say('💨 Dodged!', 0.6); return 'dodged'; }
+    if (me.blocking) {
+      const dir = yawTo(sx - me.pos[0], sz - me.pos[2]);
+      if (Math.abs(angDiff(dir, me.r)) < 1.25) {
+        const cost = kind === 'arrow' ? 9 : dmg * 1.15;
+        if (me.st >= cost) { useStamina(cost); say('🛡 Blocked!', 0.6); return 'blocked'; }
+        me.st = 0; me.lastAct = now;
+        me.staggerUntil = now + 0.7;
+        setBlocking(false);
+        game.setMove({ speed: 0.2 });
+        setTimeout(() => game.setMove({ speed: 1 }), 700);
+        dmg *= 0.6;
+        say('💥 Guard broken!', 1);
+      }
+    }
+    me.hp -= dmg;
+    statusDirty = true;
+    if (me.hp <= 0) die(kind === 'arrow' ? 'an arrow' : 'a blade');
+    return 'hit';
+  }
+  function die(what) {
+    me.hp = 0; me.dead = true; me.lives--;
+    setBlocking(false);
+    game.setMove({ frozen: true });
+    if (me.lives <= 0) { me.out = true; shout('YOU DIED', '#ff4d4d', 4); }
+    else shout('YOU DIED', '#ff4d4d', 3);
+    statusDirty = true; sendStatus(true);
+    setTimeout(() => {
+      if (!playing() || round.id !== myRoundId) return;
+      me.arrived = false;
+      game.teleport([CAMP[0] + (Math.random() * 4 - 2), CAMP[1], CAMP[2]], 0);
+      game.setMove({ frozen: false, speed: 1 });
+      if (!me.out) {
+        Object.assign(me, { hp: P.hp, st: P.stamina, potions: P.potions, dead: false });
+        say(`Back at camp: ${me.lives} ${me.lives === 1 ? 'life' : 'lives'} left`, 2.5);
+      } else me.dead = false;
+      statusDirty = true; sendStatus(true);
+    }, 3500);
+  }
+  function handleStrike(m) {
+    if (me.dead || me.out || !playing() || !isParticipant(game.me.id)) return;
+    const [px, py, pz] = me.pos;
+    const dx = px - m.x, dz = pz - m.z, d = Math.hypot(dx, dz);
+    if (d > m.rg + 0.55 || Math.abs(py - m.y) > 2) return;
+    const fx = -Math.sin(m.ry), fz = -Math.cos(m.ry);
+    if (d > 0.5 && (fx * dx + fz * dz) / d < 0.25) return;    // outside the swing arc
+    takeHit(m.d, m.x, m.z, 'melee');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Inputs
+  // ---------------------------------------------------------------------------
+  game.on('key', ({ code, down }) => {
+    keys[code] = down;
+    if (!down) { if (code === 'KeyE' || code === 'Mouse2') setBlocking(keys.KeyE || keys.Mouse2); return; }
+    switch (code) {
+      case 'Mouse0': case 'KeyF': attack(); break;
+      case 'Mouse2': case 'KeyE': setBlocking(true); break;
+      case 'KeyQ': dodge(); break;
+      case 'KeyR': drink(); break;
+      default: break;
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Network messages
+  // ---------------------------------------------------------------------------
+  game.on('message', (m, from) => {
+    if (!m || typeof m !== 'object') return;
+    switch (m.k) {
+      case 'en': if (!game.isHost && Array.isArray(m.e)) onEnemies(m.e); break;
+      case 'st': if (!game.isHost) handleStrike(m); break;
+      case 'ar': if (!game.isHost && m.o && m.v) spawnArrow(m); break;
+      case 'ag': removeArrow(m.id); break;
+      case 'hit': if (game.isHost && Array.isArray(m.h)) applyHits(m.h.slice(0, 5), from); break;
+      case 'kill': if (!game.isHost) { const e = enemies[m.i]; if (e) e.hp = 0; onKill(m.i, m.by); } break;
+      case 'sw': swings.set(from, now); break;
+      case 'bl': setShieldPose(from, !!m.on); break;
+      default: break;
+    }
+  });
+  game.on('state', (key, value) => {
+    if (key === 'round') onRound(value);
+    else if (key.startsWith('pl:')) renderBoard();
+  });
+  game.on('players', () => { syncGear(); renderPanel(); renderBoard(); });
+  game.on('host', () => renderPanel());
+  game.on('end', () => game.hud(null));
+
+  // ---------------------------------------------------------------------------
+  // Main loop: driven by the game's position ticks (30 per second while playing)
+  // ---------------------------------------------------------------------------
+  game.on('tick', ({ me: mine, players: list }) => {
+    const t = performance.now() / 1000;
+    const dt = Math.min(0.1, t - now);
+    now = t;
+    for (const p of list) {
+      const old = players[p.id];
+      const vel = old && dt > 0 ? [(p.p[0] - old.p[0]) / dt, 0, (p.p[2] - old.p[2]) / dt] : [0, 0, 0];
+      players[p.id] = { p: p.p, r: p.r, vel: old ? [old.vel[0] * 0.7 + vel[0] * 0.3, 0, old.vel[2] * 0.7 + vel[2] * 0.3] : vel };
+    }
+    if (mine) { me.pos = mine.p; me.r = mine.r; if (mine.p[1] > B - 3) me.arrived = true; }
+    if (!built || !playing()) { flush(); return; }
+
+    // my timers
+    if (me.dodgeT >= 0) { me.dodgeT += dt; if (me.dodgeT > P.dodgeTime) me.dodgeT = -1; }
+    if (!me.blocking && now - me.lastAct > P.regenDelay && now > me.drinkUntil) me.st = Math.min(P.stamina, me.st + P.regen * dt);
+    if (me.blocking) me.st = Math.min(P.stamina, me.st + 6 * dt);
+    if (me.blocking && !(keys.KeyE || keys.Mouse2)) setBlocking(false);
+    // hazards: freezing moat, falling off the arena
+    if (!me.dead && !me.out && me.arrived && isParticipant(game.me.id)) {
+      const [x, y, z] = me.pos;
+      if (y < B - 1.2 && inRect(x, z, MOAT) && !inRect(x, z, { x0: -31, x1: 31, z0: -101, z1: -39 })) {
+        me.hp -= 9 * dt; statusDirty = true;
+        if (feedback.until < now) say('🥶 The moat is freezing! Get to a ramp!', 0.8);
+        if (me.hp <= 0) die('the moat');
+      }
+      if (y < B - 12) die('a fall');
+    }
+
+    // sword swings (mine and everyone else's)
+    for (const [id, st] of swings) {
+      const ph = (now - st) / 0.25;
+      if (ph >= 1) { setSwordPose(id, null); swings.delete(id); } else setSwordPose(id, ph);
+    }
+
+    // host simulates the castle's defenders
+    if (game.isHost) {
+      aiAcc += dt;
+      if (aiAcc >= 0.05) { hostAI(aiAcc); aiAcc = 0; }
+      sendAcc += dt;
+      if (sendAcc >= 0.1) { sendAcc = 0; broadcastEnemies(); }
+    }
+    for (const e of enemies) renderEnemy(e, false);
+    updateArrows();
+    sendStatus(false);
+    renderHud();
+    renderBoard();
+    flush();
+  });
+  function flush() { if (pendingOps.length) W.batch(pendingOps.splice(0, pendingOps.length)); }
+
+  // ---------------------------------------------------------------------------
+  // Start
+  // ---------------------------------------------------------------------------
+  window.__castleWars = { enemies, me, players };   // debugging handle (inside the sandbox only)
+  onRound(round);
+  if (round.phase !== 'playing') game.setTickRate(15);
+})();
+</script>
+</body>
+</html>

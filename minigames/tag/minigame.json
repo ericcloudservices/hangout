@@ -1,0 +1,7 @@
+{
+  "title": "Tag",
+  "description": "One player is IT. Get close to someone to pass it on. Whoever spends the least time as IT in 2 minutes wins.",
+  "icon": "🏃",
+  "minPlayers": 2,
+  "maxPlayers": 16
+}

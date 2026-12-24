@@ -1,4 +1,4 @@
-// HangoutVR — asset helpers: GLB loading (cached), avatar normalization, mouth rig detection.
+// Hangout — asset helpers: GLB loading (cached), avatar normalization, mouth rig detection.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';

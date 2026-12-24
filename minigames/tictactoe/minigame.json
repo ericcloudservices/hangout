@@ -1,0 +1,7 @@
+{
+  "title": "Tic-Tac-Toe",
+  "description": "Classic 3-in-a-row for two players. Everyone else can watch. Scores carry over between rounds.",
+  "icon": "⭕",
+  "minPlayers": 2,
+  "maxPlayers": 8
+}

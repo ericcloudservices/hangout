@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coin Rush</title>
+<style>
+  :root {
+    --text: #e8ecf5; --muted: #98a2b8; --border: rgba(255,255,255,0.10);
+    --accent: #4fa3ff; --accent-2: #7c5cff; --ok: #3ddc84; --warn: #ffb547; --gold: #ffcc33;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    color: var(--text); overflow: hidden; user-select: none;
+    background: radial-gradient(120% 90% at 50% 0%, rgba(70,58,20,0.95), rgba(13,18,32,0.96));
+    padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+  }
+  h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+  h1 .coin { width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff3b0, var(--gold) 45%, #b8860b); box-shadow: 0 0 12px rgba(255,204,51,.6); }
+  p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
+  .who { font-size: 13px; }
+  .who span { display: inline-flex; align-items: center; gap: 4px; margin: 2px 8px 2px 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .results { list-style: none; margin: 0; padding: 0; font-size: 14px; display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow: auto; }
+  .results li { display: flex; justify-content: space-between; padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,0.05); }
+  .results li.first { background: rgba(255,204,51,0.18); border: 1px solid rgba(255,204,51,0.5); }
+  .winner { font-size: 16px; font-weight: 700; color: var(--gold); }
+  .row { display: flex; gap: 8px; margin-top: auto; }
+  .btn {
+    font: inherit; font-size: 14px; color: var(--text); cursor: pointer;
+    background: rgba(255,255,255,0.08); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 14px;
+  }
+  .btn:hover { background: rgba(255,255,255,0.15); }
+  .btn.primary { background: linear-gradient(135deg, #f5b400, #ff7a3d); border-color: transparent; font-weight: 600; color: #1a1200; flex: 1; }
+  .wait { color: var(--warn); font-size: 13px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <h1><span class="coin"></span> Coin Rush</h1>
+
+  <section id="lobby">
+    <p>15 gold coins appear around the plaza. Run into them to grab them. Most coins after 60 seconds wins!</p>
+    <div class="who" id="who" style="margin-top:8px"></div>
+  </section>
+
+  <section id="over" class="hidden">
+    <div class="winner" id="winner"></div>
+    <ul class="results" id="results" style="margin-top:8px"></ul>
+  </section>
+
+  <div class="wait" id="hint"></div>
+  <div class="row">
+    <button class="btn primary" id="start">Start round</button>
+    <button class="btn" id="leave">Leave</button>
+  </div>
+
+<script>
+(async () => {
+  const COUNT = 15, ROUND_MS = 60000, COUNTDOWN = 3, PICK_DIST = 1.2;
+  const $ = (id) => document.getElementById(id);
+  const game = await Hangout.ready();
+
+  // ---------- shared state ----------
+  // 'round'  : { n, phase: 'lobby'|'countdown'|'playing'|'over', endsAt (host clock ms), roster: {id: name}, results: {id: coins} }
+  // 'coins'  : { n, list: [[x,y,z], ...] }   positions for round n
+  // 'coin:i' : claimerId | null              written ONLY by the host (first valid claim wins)
+  // Messages: client → host { type:'claim', i, n }; host → all { type:'time', left, n } and { type:'count', k }.
+  const S = () => game.state;
+  const round = () => S().round || { n: 0, phase: 'lobby' };
+  const coins = () => (S().coins && S().coins.n === round().n ? S().coins.list : []);
+  const claimer = (i) => S()['coin:' + i] || null;
+
+  const names = {};                         // id → name cache (players may leave)
+  const rememberNames = () => game.players.forEach((p) => { names[p.id] = p.name; });
+  const nameOf = (id) => names[id] || (round().roster || {})[id] || 'someone';
+
+  let timeLeft = null, timeAt = 0;          // last 'time' message from the host
+  const lastTry = {};                       // coin index → last claim attempt (ms)
+  const shown = new Set();                  // coin world ids currently added
+  let myLast = 0;                           // my coin count (for "+1" toasts)
+
+  // ---------- host ----------
+  let H = null;   // { claimed: {i: id}, timer, lastSecond }
+
+  function hostInit() {
+    const claimed = {};
+    for (let i = 0; i < COUNT; i++) if (claimer(i)) claimed[i] = claimer(i);
+    H = { claimed, lastSecond: null, timer: setInterval(hostLoop, 200) };
+  }
+  function hostStop() { if (H) clearInterval(H.timer); H = null; }
+
+  async function randomSpots() {
+    // pick spread-out candidates on the plaza, then ask for the ground height of all of them at once
+    const cand = [];
+    let guard = 0;
+    while (cand.length < COUNT * 2 && guard++ < 2000) {
+      const x = (Math.random() * 2 - 1) * 13, z = (Math.random() * 2 - 1) * 13;
+      if (Math.hypot(x, z) < 3.5) continue;                                     // fountain
+      if (cand.some((q) => Math.hypot(q[0] - x, q[1] - z) < 1.6)) continue;      // spread them out
+      cand.push([x, z]);
+    }
+    const heights = await Promise.all(cand.map(([x, z]) => game.world.groundHeight(x, z).catch(() => null)));
+    const withGround = cand.map((c, i) => [c[0], heights[i], c[1]]).filter((c) => c[1] != null);
+    const pts = (withGround.length >= COUNT ? withGround : cand.map(([x, z]) => [x, 0, z])).slice(0, COUNT);
+    return pts.map(([x, g, z]) => [+x.toFixed(2), +(g + 0.75).toFixed(2), +z.toFixed(2)]);
+  }
+
+  async function hostStart() {
+    if (!game.isHost || !H) return;
+    const r = round();
+    if (r.phase === 'countdown' || r.phase === 'playing' || H.starting) return;
+    H.starting = true;                      // game.state only updates on the server echo: block double clicks
+    $('start').classList.add('hidden');
+    try { await runStart(r); } finally { if (H) H.starting = false; }
+  }
+  async function runStart(r) {
+    const n = (r.n || 0) + 1;
+    const list = await randomSpots();
+    if (!game.isHost || !H) return;
+    const roster = {};
+    game.players.forEach((p) => { roster[p.id] = p.name; });
+    // reset claims first so nobody sees old claims for the new coins
+    for (let i = 0; i < COUNT; i++) if (claimer(i) || H.claimed[i]) game.setState('coin:' + i, null);
+    H.claimed = {};
+    game.setState('round', { n, phase: 'countdown', roster, endsAt: Date.now() + COUNTDOWN * 1000 + ROUND_MS });
+    game.setState('coins', { n, list });
+    for (let k = COUNTDOWN; k > 0; k--) {
+      game.send({ type: 'count', k }); countToast(k);
+      await sleep(1000);
+      if (!game.isHost || round().n !== n) return;
+    }
+    game.send({ type: 'count', k: 0 }); countToast(0);
+    game.setState('round', { ...round(), phase: 'playing', endsAt: Date.now() + ROUND_MS });
+  }
+
+  function hostClaim(i, id, n) {
+    if (!H) return;
+    const r = round();
+    if (r.phase !== 'playing' || r.n !== n || i < 0 || i >= coins().length) return;
+    if (H.claimed[i] || claimer(i)) return;    // first claim wins; later ones are ignored
+    H.claimed[i] = id;
+    game.setState('coin:' + i, id);
+    if (Object.keys(H.claimed).length >= coins().length) hostFinish();
+  }
+
+  function hostFinish() {
+    const r = round();
+    if (r.phase !== 'playing') return;
+    const results = {};
+    Object.keys(r.roster || {}).forEach((id) => { results[id] = 0; });
+    for (let i = 0; i < COUNT; i++) { const c = H.claimed[i] || claimer(i); if (c) results[c] = (results[c] || 0) + 1; }
+    const roster = { ...(r.roster || {}) };
+    Object.keys(results).forEach((id) => { roster[id] = roster[id] || nameOf(id); });
+    game.setState('round', { ...r, phase: 'over', results, roster });
+  }
+
+  function hostLoop() {
+    if (!game.isHost) return;
+    const r = round();
+    if (r.phase === 'countdown' && Date.now() > r.endsAt - ROUND_MS + 4000) {
+      // the host that ran the countdown left mid-way: just start
+      game.setState('round', { ...r, phase: 'playing', endsAt: Date.now() + ROUND_MS });
+      return;
+    }
+    if (r.phase !== 'playing') return;
+    const left = Math.max(0, Math.ceil((r.endsAt - Date.now()) / 1000));
+    if (left !== H.lastSecond) {
+      H.lastSecond = left;
+      game.send({ type: 'time', left, n: r.n });
+      onTime(left);
+    }
+    if (left <= 0) hostFinish();
+  }
+
+  // ---------- everyone ----------
+  function countToast(k) { game.toast(k > 0 ? `Coin Rush starts in ${k}…` : 'GO! Grab the coins! 🪙'); }
+
+  function onTime(left) {
+    timeLeft = left; timeAt = Date.now();
+    if (left === 30 || left === 10) game.toast(`${left} seconds left!`);
+    else if (left > 0 && left <= 3) game.toast(String(left));
+    updateScoreboard();
+  }
+  function secondsLeft() {
+    const r = round();
+    if (r.phase !== 'playing') return null;
+    if (timeLeft != null) return Math.max(0, timeLeft - Math.floor((Date.now() - timeAt) / 1000));
+    return Math.max(0, Math.ceil((r.endsAt - Date.now()) / 1000));   // late joiner before the first tick
+  }
+
+  function counts() {
+    const c = {};
+    game.players.forEach((p) => { c[p.id] = 0; });
+    const r = round();
+    if (r.phase === 'over' && r.results) return { ...c, ...r.results };
+    coins().forEach((_, i) => { const id = claimer(i); if (id) c[id] = (c[id] || 0) + 1; });
+    return c;
+  }
+
+  function updateScoreboard() {
+    const r = round();
+    if (r.phase !== 'playing' && r.phase !== 'countdown' && r.phase !== 'over') { game.scoreboard(null); return; }
+    const c = counts();
+    const rows = Object.keys(c).map((id) => ({ name: nameOf(id) + (id === game.me.id ? ' (you)' : ''), score: c[id] }))
+      .sort((a, b) => b.score - a.score);
+    const left = secondsLeft();
+    const remaining = coins().filter((_, i) => !claimer(i)).length;
+    if (r.phase === 'playing') rows.unshift({ name: `⏱ ${left != null ? left + 's' : ''} · 🪙 ${remaining} left`, score: '' });
+    game.scoreboard(rows);
+  }
+
+  function syncWorld() {
+    const r = round();
+    const live = r.phase === 'playing' || r.phase === 'countdown';
+    const list = coins();
+    const want = new Set();
+    if (live) list.forEach((p, i) => { if (!claimer(i)) want.add(i); });
+    for (const i of [...shown]) if (!want.has(i)) { game.world.remove('coin' + i); shown.delete(i); }
+    for (const i of want) {
+      if (shown.has(i)) continue;
+      game.world.add('coin' + i, { shape: 'sphere', p: list[i], size: 0.5, color: '#ffcc33', spin: 2.5, bob: true, glow: true });
+      shown.add(i);
+    }
+  }
+
+  function render() {
+    rememberNames();
+    const r = round();
+    const panel = (h) => setPanel({ visible: true, width: 320, height: h, position: 'right' });
+    const lobby = r.phase === 'lobby' || !r.phase;
+    $('lobby').classList.toggle('hidden', !lobby);
+    $('over').classList.toggle('hidden', r.phase !== 'over');
+    $('start').textContent = r.phase === 'over' ? 'Play again' : 'Start round';
+    $('start').classList.toggle('hidden', !game.isHost || !(lobby || r.phase === 'over'));
+    $('who').innerHTML = 'Players: ' + game.players.map((p) => `<span><i class="dot" style="background:${esc(p.color)}"></i>${esc(p.name)}</span>`).join('');
+    const alone = game.players.length < 2;
+    $('hint').textContent = (lobby || r.phase === 'over')
+      ? (game.isHost ? (alone ? 'Waiting for players… (you can also practice solo)' : '') : 'Waiting for the host to start…')
+      : '';
+    if (r.phase === 'over') {
+      const c = counts();
+      const rows = Object.keys(c).map((id) => ({ id, name: nameOf(id), score: c[id] })).sort((a, b) => b.score - a.score);
+      const best = rows.length ? rows[0].score : 0;
+      const winners = rows.filter((x) => x.score === best && best > 0);
+      $('winner').textContent = !winners.length ? 'Nobody grabbed a coin!'
+        : winners.length > 1 ? `🤝 Tie: ${winners.map((w) => w.name).join(' & ')}`
+        : `🏆 ${winners[0].id === game.me.id ? 'You win' : winners[0].name + ' wins'} with ${best} coin${best === 1 ? '' : 's'}!`;
+      $('results').innerHTML = rows.map((x) => `<li class="${x.score === best && best > 0 ? 'first' : ''}"><span>${esc(x.name)}${x.id === game.me.id ? ' (you)' : ''}</span><b>${x.score}</b></li>`).join('');
+      panel(Math.min(380, 190 + rows.length * 34));
+    } else if (lobby) {
+      panel(250);
+    } else {
+      setPanel({ visible: false });
+    }
+    syncWorld();
+    updateScoreboard();
+  }
+  let lastPanel = '';
+  function setPanel(cfg) { const k = JSON.stringify(cfg); if (k !== lastPanel) { lastPanel = k; game.setPanel(cfg); } }
+  function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // pick-up check: each client checks its OWN distance and asks the host for the coin
+  game.on('tick', ({ me }) => {
+    const r = round();
+    if (r.phase !== 'playing' || !me || !me.p) return;
+    const now = Date.now();
+    coins().forEach((c, i) => {
+      if (claimer(i)) return;
+      const d = Math.hypot(c[0] - me.p[0], c[2] - me.p[2]);
+      if (d > PICK_DIST || Math.abs(c[1] - me.p[1]) > 2.5) return;
+      if (lastTry[i] && now - lastTry[i] < 800) return;   // resend later if the claim got lost
+      lastTry[i] = now;
+      if (game.isHost) hostClaim(i, game.me.id, r.n);
+      else game.send({ type: 'claim', i, n: r.n });
+    });
+  });
+
+  game.on('message', (data, fromId) => {
+    if (!data) return;
+    if (data.type === 'claim' && game.isHost) hostClaim(data.i | 0, fromId, data.n);
+    else if (data.type === 'time') onTime(data.left);
+    else if (data.type === 'count') countToast(data.k);
+  });
+
+  let lastPhase = round().phase, lastN = round().n;
+  game.on('state', (key) => {
+    const r = round();
+    if (key === 'round' && (r.phase !== lastPhase || r.n !== lastN)) {
+      if (r.phase === 'playing') { timeLeft = null; myLast = 0; }
+      if (r.phase === 'over' && lastPhase === 'playing') {
+        const c = counts(); const best = Math.max(0, ...Object.values(c));
+        const w = Object.keys(c).filter((id) => c[id] === best && best > 0);
+        game.toast(!w.length ? 'Round over!' : w.length > 1 ? 'Round over: it\'s a tie!' : `Round over: ${nameOf(w[0])} wins! 🏆`);
+      }
+      lastPhase = r.phase; lastN = r.n;
+    }
+    if (key.startsWith('coin:') && round().phase === 'playing') {
+      const mine = counts()[game.me.id] || 0;
+      if (mine > myLast) game.toast(`+1 🪙  (${mine})`);
+      myLast = mine;
+    }
+    render();
+  });
+  game.on('players', render);
+  game.on('host', (isHost) => { if (isHost && !H) hostInit(); if (!isHost) hostStop(); render(); });
+  game.on('end', () => { hostStop(); game.world.clear(); game.scoreboard(null); });
+
+  $('start').addEventListener('click', hostStart);
+  $('leave').addEventListener('click', () => game.leave());
+
+  if (game.isHost) hostInit();
+  myLast = counts()[game.me.id] || 0;
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<!--
+  Hangout minigame starter
+  ==========================
+  Copy this whole folder, rename it (no leading "_", that hides it from the Games menu),
+  and edit minigame.json (title, description, icon, player counts).
+
+  How a minigame works:
+  - It is just a web page. Hangout loads it into a sandboxed panel and injects the SDK,
+    so a global `Hangout` already exists. Don't include any SDK script yourself.
+  - The sandbox has no localStorage, cookies, alert() or confirm(). Use the shared state instead.
+  - Everyone in the session runs this same page. Keep them in sync with:
+      game.setState(key, value)  shared state on the server; late joiners get it in game.state
+      game.send(data)            quick one-off messages to the other participants
+  - One participant is the "host" (game.isHost). Let the host make decisions (start rounds,
+    pick winners) so two players never disagree. If the host leaves, someone else becomes host.
+
+  Full SDK reference: docs/MINIGAMES.md in the Hangout repo.
+
+  This demo: a shared click counter, a "wave" message, a scoreboard of clicks, and a
+  spinning crystal in the 3D world that everyone sees. Walk near it to get a toast.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Minigame</title>
+<style>
+  :root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color-scheme: dark; }
+  body {
+    margin: 0; padding: 16px; color: #e8ecf5;
+    background: rgba(13, 18, 32, 0.94);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  h1 { margin: 0; font-size: 18px; }
+  .muted { color: #98a2b8; font-size: 13px; }
+  .big { font-size: 40px; font-weight: 800; text-align: center; }
+  button {
+    font: inherit; color: #e8ecf5; cursor: pointer; padding: 8px 14px; border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  button:hover { background: rgba(255, 255, 255, 0.15); }
+  button.primary { background: linear-gradient(135deg, #4fa3ff, #7c5cff); border-color: transparent; font-weight: 600; }
+  .row { display: flex; gap: 8px; }
+  #log { font-size: 12px; color: #98a2b8; min-height: 3em; }
+</style>
+</head>
+<body>
+  <h1>🧩 My Minigame</h1>
+  <div class="muted" id="who">Connecting…</div>
+  <div class="big" id="count">0</div>
+  <div class="row">
+    <button class="primary" id="click">+1 click</button>
+    <button id="wave">👋 Wave</button>
+    <button id="leave">Leave</button>
+  </div>
+  <div id="log"></div>
+
+<script>
+(async () => {
+  // 1) Wait until Hangout has connected us. `game` is your handle to everything.
+  const game = await Hangout.ready();
+  // game.me      = { id, name, color }        that's you
+  // game.players = [{ id, name, color }, ...] everyone in this minigame session (kept up to date)
+  // game.state   = { ... }                    shared state (kept up to date)
+  // game.isHost  = true/false                 are you the one in charge?
+
+  const $ = (id) => document.getElementById(id);
+  const log = (text) => { $('log').textContent = text; };
+
+  // 2) Show the panel. For a game that happens in the 3D world, hide it: setPanel({ visible: false }).
+  game.setPanel({ visible: true, width: 340, height: 300, position: 'right' });
+
+  // 3) Players: who is here? Called whenever someone joins or leaves.
+  function showPlayers() {
+    $('who').textContent = game.players.length < 2
+      ? 'Waiting for players… (you are alone)'
+      : 'Players: ' + game.players.map((p) => p.name).join(', ') + (game.isHost ? ' · you are host' : '');
+  }
+  game.on('players', showPlayers);
+  game.on('host', showPlayers);   // you might become host if the old host leaves
+  showPlayers();
+
+  // 4) Shared state: each player's click count lives in its own key, game.state['clicks:<playerId>'].
+  //    Every player only writes their own key, so two players never overwrite each other.
+  function totalClicks() {
+    let total = 0;
+    for (const key in game.state) if (key.startsWith('clicks:')) total += game.state[key];
+    return total;
+  }
+  function render() {
+    $('count').textContent = totalClicks();
+    // 5) Scoreboard: a small table in the main game's HUD while you're in this minigame.
+    const rows = game.players.map((p) => ({ name: p.name, score: game.state['clicks:' + p.id] || 0 }));
+    rows.sort((a, b) => b.score - a.score);
+    game.scoreboard(rows);
+  }
+  // game.state only changes when the server echoes a write back, so keep your own counter
+  // for the key you own instead of reading game.state right after writing it.
+  let myClicks = game.state['clicks:' + game.me.id] || 0;
+  $('click').addEventListener('click', () => {
+    myClicks++;
+    game.setState('clicks:' + game.me.id, myClicks);   // everyone (including you) gets a 'state' event
+  });
+  game.on('state', (key, value, fromId) => render());
+  render();   // late joiners: game.state already holds everything that happened before
+
+  // 6) Messages: fire-and-forget events to the OTHER participants (not stored, late joiners miss them).
+  $('wave').addEventListener('click', () => {
+    game.send({ type: 'wave' });
+    log('You waved.');
+  });
+  game.on('message', (data, fromId) => {
+    const from = game.players.find((p) => p.id === fromId);
+    if (data.type === 'wave') { game.toast(`${from ? from.name : 'Someone'} waves 👋`); log(`${from ? from.name : 'Someone'} waved.`); }
+  });
+
+  // 7) The 3D world: objects you add are local to YOUR screen. Every player runs this page,
+  //    so if everyone adds the same object at the same spot, everyone sees the same thing.
+  //    Here the spot is fixed; for random spots let the host pick and share them with setState.
+  const spot = [5, 0, 5];
+  const ground = await game.world.groundHeight(spot[0], spot[2]);   // y of the floor there, or null
+  spot[1] = (ground ?? 0) + 1.2;
+  game.world.add('crystal', { shape: 'cone', p: spot, size: 0.6, color: '#7c5cff', glow: true, spin: 1.5, bob: true, label: 'Touch me!' });
+
+  // 8) Tick: 10 times a second you get everyone's position in the room.
+  let near = false;
+  game.on('tick', ({ me, players }) => {
+    const d = Math.hypot(me.p[0] - spot[0], me.p[2] - spot[2]);
+    if (d < 1.5 && !near) { game.toast('You found the crystal! ✨'); game.world.update('crystal', { color: '#3ddc84' }); }
+    if (d >= 1.5 && near) game.world.update('crystal', { color: '#7c5cff' });
+    near = d < 1.5;
+  });
+
+  // 9) Leaving / ending. game.end() (host only) closes it for everyone.
+  $('leave').addEventListener('click', () => game.leave());
+  game.on('end', () => log('The minigame ended.'));
+})();
+</script>
+</body>
+</html>

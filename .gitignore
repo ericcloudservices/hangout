@@ -6,3 +6,8 @@ data/
 *.log
 .env
 .DS_Store
+
+# Update inbox: drop .patch files here (see docs/UPDATING.md); applied ones go to updates/applied/
+updates/*
+!updates/.gitkeep
+updates/applied/

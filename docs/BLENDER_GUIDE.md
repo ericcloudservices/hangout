@@ -1,4 +1,4 @@
-# Making avatars and maps in Blender for HangoutVR
+# Making avatars and maps in Blender for Hangout
 
 This guide covers making your own **avatar** (your character) or **map** (the world everyone walks around in)
 in Blender 3.x or 4.x, exporting it as a `.glb` file, and uploading it in the game.

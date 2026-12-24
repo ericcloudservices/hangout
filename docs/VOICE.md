@@ -1,4 +1,4 @@
-# Voice chat in HangoutVR
+# Voice chat in Hangout
 
 Voice is handled by `public/js/voice.js` (the `Voice` class). This page explains how it works and
 what to configure when people play from outside your home network.
@@ -49,7 +49,7 @@ the clients through `GET /api/config`.
 ICE_SERVERS='[{"urls":"stun:stun.l.google.com:19302"}]' npm start
 ```
 
-For the systemd service, add to the unit (`sudo systemctl edit hangoutvr`):
+For the systemd service, add to the unit (`sudo systemctl edit hangout`):
 
 ```ini
 [Service]
@@ -74,7 +74,7 @@ listening-port=3478
 fingerprint
 lt-cred-mech
 user=hangout:choose-a-long-password
-realm=hangoutvr
+realm=hangout
 # your public IP if the laptop is behind a router:
 external-ip=203.0.113.10/192.168.1.50
 min-port=49160

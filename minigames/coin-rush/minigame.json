@@ -1,0 +1,7 @@
+{
+  "title": "Coin Rush",
+  "description": "Gold coins appear around the plaza. Run into them to grab them. Most coins after 60 seconds wins.",
+  "icon": "🪙",
+  "minPlayers": 1,
+  "maxPlayers": 16
+}

@@ -1,4 +1,4 @@
-# HangoutVR
+# Hangout
 
 A small multiplayer 3D hangout that runs in the browser, a bit like VRChat. You run the server on a spare
 Linux laptop. Friends open a URL, pick a name and walk around together as simple avatars. They can talk
@@ -18,8 +18,8 @@ On the laptop that will be the server (Debian/Ubuntu/Mint, Fedora or Arch):
 
 ```bash
 # get the code onto the laptop (git clone, or copy the folder over with a USB stick or scp)
-git clone <your-repo-url> hangoutvr      # or: scp -r vrgame/ me@laptop:~/hangoutvr
-cd hangoutvr
+git clone <your-repo-url> hangout      # or: scp -r vrgame/ me@laptop:~/hangout
+cd hangout
 
 ./scripts/install.sh
 ```
@@ -28,7 +28,7 @@ The installer:
 1. installs Node.js 20+ if it's missing (from the distro, or NodeSource on Debian/Ubuntu),
 2. runs `npm ci --omit=dev`,
 3. offers to open TCP ports **8443** and **8080** in `ufw` or `firewalld` if one is active,
-4. offers to install a **systemd service** (`hangoutvr`) that runs as your user and starts on boot.
+4. offers to install a **systemd service** (`hangout`) that runs as your user and starts on boot.
 
 Run it as your normal user (it calls `sudo` when it needs to). It's safe to run again after an update.
 Non-interactive: `./scripts/install.sh --yes`. To skip parts: `--no-service`, `--no-firewall`.
@@ -50,9 +50,9 @@ At startup the server prints the URLs to share, for example:
 Service commands:
 
 ```bash
-systemctl status hangoutvr
-journalctl -u hangoutvr -f          # live logs, including the share URLs
-sudo systemctl restart hangoutvr    # after pulling updates
+systemctl status hangout
+journalctl -u hangout -f          # live logs, including the share URLs
+sudo systemctl restart hangout    # after pulling updates
 ./scripts/uninstall.sh              # remove the service and firewall rules (add --purge to delete uploads too)
 ```
 
@@ -104,22 +104,43 @@ Uploaded files live in `uploads/avatars/` and `uploads/maps/`, named by content 
 
 ## Playing over the internet
 
-The server is meant for a LAN. To invite friends who aren't on your Wi-Fi:
+The easiest way: **`npm run share`**. It starts the game *and* a free Cloudflare tunnel in one window, prints
+the friend link (`https://…trycloudflare.com`, a real certificate, so there's no warning and mics just work)
+and copies it to your clipboard. Friends install nothing: they just open the link. In the game, the
+**🔗 Invite** button shows the current link, a QR code for phones and the Wi-Fi links.
 
-- **Tailscale (recommended).** Install [Tailscale](https://tailscale.com) on the laptop and on each friend's device
-  (or share the laptop to their tailnet). They open `https://<laptop-tailscale-ip>:8443` (a `100.x.y.z` address,
-  which the server prints and includes in its certificate). It's encrypted, nothing is exposed to the public internet,
-  and voice connects directly. This is the easiest safe option.
-- **Router port forwarding.** Forward TCP **8443** to the laptop, then share `https://<your-public-ip>:8443`.
-  Friends still click through the certificate warning. The cert doesn't list your public IP, so the warning is
-  about the name mismatch too, but it works. Caveats: **anyone who finds the URL can join and upload files**. Voice
-  might not connect for players behind strict NATs. Add a TURN server through `ICE_SERVERS` if that happens.
-- **Cloudflare Tunnel.** `cloudflared tunnel --url https://localhost:8443 --no-tls-verify` gives you a public
-  `https://…trycloudflare.com` URL with a **real, trusted certificate** (no warning, so mics just work). Caveats: the
-  game traffic goes through Cloudflare, the URL is public, uploads are capped at 100 MB by Cloudflare's free plan,
-  and WebRTC voice still has to connect peer-to-peer, so some players may need STUN/TURN in `ICE_SERVERS`, e.g.
-  `ICE_SERVERS='[{"urls":"stun:stun.l.google.com:19302"}]'`. (Or run the server with `HTTPS=0` and point the tunnel at
-  `http://localhost:8080`.)
+- Needs `cloudflared` on the server machine only (`brew install cloudflared` on a Mac; Linux commands are in the sharing guide).
+- **The quick link changes every time you restart.** For a permanent link, use Tailscale Funnel (free) or a
+  Cloudflare named tunnel with your own domain, then set `PUBLIC_URL` so the Invite button shows it.
+- Anyone with the link can join and upload, so stop sharing when you're done playing.
+
+Details, including the permanent-link setup and router port forwarding: **[docs/SHARING.md](docs/SHARING.md)**.
+Voice over the internet uses a public STUN server by default; strict networks may need TURN, see [docs/VOICE.md](docs/VOICE.md).
+
+## Minigames
+
+Minigames are **separate from the main game**: each one is a small web page that runs in a sealed-off box
+(a sandboxed iframe) and talks to the game through a small SDK. It can place objects in the 3D world, follow players,
+keep shared state and show a scoreboard, but it can't touch the main game, cookies or microphones.
+Open the **🎲 Games** menu to start one; everyone else gets a "Join?" prompt.
+
+- **On the host:** every folder in `minigames/` with an `index.html` shows up in the menu. Included examples:
+  Tic-tac-toe, Coin Rush, Tag and **Castle Wars** (a hard co-op castle assault with sword, shield and dodge roll). Add or delete a folder to install or uninstall a game. No restart needed.
+- **Made by friends:** a friend hosts their minigame anywhere (GitHub Pages is free) and pastes the link under
+  "Start a minigame from a link". Nothing is uploaded to your server.
+- **Make your own:** copy `minigames/_template/`. Guide: [minigames/README.md](minigames/README.md). Full SDK
+  reference: [docs/MINIGAMES.md](docs/MINIGAMES.md).
+
+## Getting updates
+
+Drop the update files Claude sends you into the `updates/` folder (git ignores it), then run:
+
+```bash
+./scripts/apply-updates.sh --push
+```
+
+It applies them in order, commits each one, pushes to GitHub and moves the files to `updates/applied/`.
+On the Linux laptop, just `git pull` and restart. See [docs/UPDATING.md](docs/UPDATING.md).
 
 ## Configuration (environment variables)
 
@@ -136,8 +157,8 @@ The server is meant for a LAN. To invite friends who aren't on your Wi-Fi:
 | `ICE_SERVERS` | Google public STUN | JSON array of WebRTC ICE servers (STUN/TURN). A LAN needs none (`'[]'`); internet play needs STUN, and TURN for strict NATs |
 | `UPLOADS_DIR`, `DATA_DIR`, `CERTS_DIR` | `./uploads`, `./data`, `./certs` | Storage locations |
 
-With the systemd service, put overrides in `/etc/default/hangoutvr` (one `KEY=value` per line), then
-`sudo systemctl restart hangoutvr`. To change the ports, re-run the installer with `PORT=… HTTP_PORT=… ./scripts/install.sh`
+With the systemd service, put overrides in `/etc/default/hangout` (one `KEY=value` per line), then
+`sudo systemctl restart hangout`. To change the ports, re-run the installer with `PORT=… HTTP_PORT=… ./scripts/install.sh`
 so the firewall rules change too.
 
 Certificates: the server makes `certs/cert.pem` and `certs/key.pem` on first start, with SANs for `localhost`, `127.0.0.1`,
@@ -157,7 +178,7 @@ ever fails, `./scripts/gen-cert.sh` makes the same cert with openssl.
 - **The server stops when the laptop lid is closed**: tell logind to ignore the lid. Edit `/etc/systemd/logind.conf`, set
   `HandleLidSwitch=ignore` and `HandleLidSwitchExternalPower=ignore`, then run `sudo systemctl restart systemd-logind`. Also turn off
   automatic suspend in the power settings (on GNOME: `gsettings set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type 'nothing'`).
-- **"Port 8443 is already in use"**: another copy is running, often the systemd service (`systemctl status hangoutvr`).
+- **"Port 8443 is already in use"**: another copy is running, often the systemd service (`systemctl status hangout`).
   Or pick another port with `PORT=9443 npm start`.
 - **An uploaded model is invisible, huge, or sideways**: see docs/BLENDER_GUIDE.md (apply transforms, export as `.glb`, +Y up).
 - **Changes don't show up after an update**: JS and HTML are served with `Cache-Control: no-cache`, so a normal reload is
@@ -177,15 +198,19 @@ ever fails, `./scripts/gen-cert.sh` makes the same cert with openssl.
 ```
 server/            Node.js server (Express + ws)
   index.js           HTTP/HTTPS servers, static files, startup
-  room.js            WebSocket protocol (see SPEC.md)
+  room.js            WebSocket protocol (see docs/dev/SPEC.md)
   assets.js          upload API, GLB validation, uploads/index.json
   certs.js           self-signed certificate generation
   config.js          environment variables
   test/              npm test: starts a throwaway server and checks the HTTP + WebSocket APIs
+  minigames.js       minigame sessions + /api/minigames
+  tunnel.js          npm run share: Cloudflare quick tunnel, /api/share, QR codes
 public/            browser app (three.js via import map, no build step)
-docs/              Blender and voice guides
-scripts/           install.sh, uninstall.sh, gen-cert.sh, hangoutvr.service
-SPEC.md            protocol and module contract
+  minigame-sdk.js    the SDK injected into every minigame
+minigames/         minigames shown in the 🎲 menu (one folder each; _template is the starter)
+docs/              guides: Blender, voice, sharing, minigames, updating; docs/dev/ has the protocol specs
+scripts/           install.sh, uninstall.sh, apply-updates.sh, gen-cert.sh, hangout.service
+updates/           inbox for update files (ignored by git)
 ```
 
 Run the server tests with `npm test`. It uses ports 18443/18080 and a temporary data folder.

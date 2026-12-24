@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tic-Tac-Toe</title>
+<style>
+  :root {
+    --text: #e8ecf5; --muted: #98a2b8; --border: rgba(255,255,255,0.10);
+    --accent: #4fa3ff; --accent-2: #7c5cff; --ok: #3ddc84; --warn: #ffb547; --err: #ff5c6c;
+    --x: #4fa3ff; --o: #ff7aa8;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    color: var(--text);
+    background: radial-gradient(120% 80% at 50% 0%, rgba(40,52,90,0.95), rgba(13,18,32,0.96));
+    display: flex; flex-direction: column; align-items: center;
+    padding: 14px; gap: 10px; user-select: none; overflow: hidden;
+  }
+  h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: .3px; }
+  .players { display: flex; gap: 8px; width: 100%; max-width: 320px; }
+  .seat {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 8px 6px; border-radius: 12px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.05); transition: border-color .2s, background .2s;
+    min-width: 0;
+  }
+  .seat.turn { border-color: var(--accent); background: rgba(79,163,255,0.14); }
+  .seat .mark { font-size: 22px; font-weight: 800; line-height: 1; }
+  .seat.x .mark { color: var(--x); } .seat.o .mark { color: var(--o); }
+  .seat .name { font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .seat .wins { font-size: 12px; color: var(--muted); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .draws { display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 12px; color: var(--muted); padding: 0 4px; }
+  .draws b { font-size: 16px; color: var(--text); }
+  .board {
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 8px;
+    width: 252px; height: 252px; flex-shrink: 0;
+  }
+  .cell {
+    border-radius: 14px; border: 1px solid var(--border); background: rgba(255,255,255,0.06);
+    display: grid; place-items: center; font-size: 46px; font-weight: 800; cursor: default;
+    transition: background .15s, transform .05s;
+  }
+  .cell.can { cursor: pointer; }
+  .cell.can:hover { background: rgba(255,255,255,0.13); }
+  .cell.can:active { transform: scale(.97); }
+  .cell.X { color: var(--x); text-shadow: 0 0 18px rgba(79,163,255,.55); }
+  .cell.O { color: var(--o); text-shadow: 0 0 18px rgba(255,122,168,.55); }
+  .cell.win { background: rgba(61,220,132,0.22); border-color: var(--ok); }
+  .status { min-height: 22px; font-size: 15px; text-align: center; }
+  .status.good { color: var(--ok); } .status.bad { color: var(--err); } .status.wait { color: var(--warn); }
+  .row { display: flex; gap: 8px; }
+  .btn {
+    font: inherit; font-size: 14px; color: var(--text); cursor: pointer;
+    background: rgba(255,255,255,0.08); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 14px;
+  }
+  .btn:hover { background: rgba(255,255,255,0.15); }
+  .btn.primary { background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; font-weight: 600; }
+  .hidden { display: none !important; }
+  .spect { font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+  <h1>⭕ Tic-Tac-Toe ❌</h1>
+  <div class="players">
+    <div class="seat x" id="seatX"><div class="mark">X</div><div class="name" id="nameX">—</div><div class="wins" id="winsX">0 wins</div></div>
+    <div class="draws"><b id="draws">0</b>draws</div>
+    <div class="seat o" id="seatO"><div class="mark">O</div><div class="name" id="nameO">—</div><div class="wins" id="winsO">0 wins</div></div>
+  </div>
+  <div class="board" id="board"></div>
+  <div class="status" id="status">Connecting…</div>
+  <div class="row">
+    <button class="btn primary hidden" id="rematch">Rematch</button>
+    <button class="btn" id="leave">Leave</button>
+  </div>
+  <div class="spect" id="spect"></div>
+
+<script>
+(async () => {
+  const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  const $ = (id) => document.getElementById(id);
+  const boardEl = $('board');
+  const cells = [];
+  for (let i = 0; i < 9; i++) {
+    const c = document.createElement('div');
+    c.className = 'cell';
+    c.addEventListener('click', () => clickCell(i));
+    boardEl.appendChild(c);
+    cells.push(c);
+  }
+
+  const game = await Hangout.ready();
+  game.setPanel({ visible: true, width: 360, height: 520, position: 'center' });
+
+  // Shared state layout: one key 'ttt' holding the whole game, written ONLY by the host.
+  // { round, board:[9 x ''|'X'|'O'], x:{id,name}|null, o:{id,name}|null, turn:'X'|'O',
+  //   winner:null|'X'|'O'|'draw', line:[a,b,c]|null, wins:{id:n}, draws:n, note:'' }
+  let view = game.state.ttt || null;   // what everyone renders
+  let T = null;                        // host's authoritative copy
+  let pending = null;                  // { cell, round, timer } a move I sent to the host
+
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const nameOf = (id) => (game.players.find((p) => p.id === id) || {}).name;
+  const colorOf = (id) => (game.players.find((p) => p.id === id) || {}).color || '#888';
+
+  function fresh() {
+    return { round: 1, board: Array(9).fill(''), x: null, o: null, turn: 'X', winner: null, line: null, wins: {}, draws: 0, note: '' };
+  }
+  function judge(b) {
+    for (const l of LINES) if (b[l[0]] && b[l[0]] === b[l[1]] && b[l[0]] === b[l[2]]) return { winner: b[l[0]], line: l };
+    if (b.every((v) => v)) return { winner: 'draw', line: null };
+    return null;
+  }
+
+  // ---------- host side ----------
+  function commit() { view = clone(T); game.setState('ttt', T); render(); }
+
+  function hostTakeOver() {
+    T = view ? clone(view) : fresh();
+    reconcileSeats(true);
+  }
+
+  // Seats: the first two participants (join order) get X and O. If a seated player leaves,
+  // the round is abandoned and the next waiting participant takes the seat.
+  function reconcileSeats(force) {
+    if (!game.isHost || !T) return;
+    const ids = game.players.map((p) => p.id);
+    let changed = !!force;
+    const inProgress = !T.winner && T.board.some((v) => v);
+    for (const k of ['x', 'o']) {
+      if (T[k] && !ids.includes(T[k].id)) {
+        T.note = `${T[k].name} left.`;
+        T[k] = null; changed = true;
+        if (inProgress) { T.board = Array(9).fill(''); T.winner = null; T.line = null; T.turn = 'X'; T.round++; }
+      }
+    }
+    for (const k of ['x', 'o']) {
+      if (!T[k]) {
+        const other = k === 'x' ? T.o : T.x;
+        const p = game.players.find((p) => !other || p.id !== other.id);
+        if (p) { T[k] = { id: p.id, name: p.name }; changed = true; }
+      }
+    }
+    // keep names fresh
+    for (const k of ['x', 'o']) if (T[k] && nameOf(T[k].id) && T[k].name !== nameOf(T[k].id)) { T[k].name = nameOf(T[k].id); changed = true; }
+    if (changed) commit();
+  }
+
+  function hostMove(cell, fromId, round) {
+    if (!T || T.round !== round || T.winner || !T.x || !T.o) return;
+    const seat = T.turn === 'X' ? T.x : T.o;
+    if (seat.id !== fromId || T.board[cell]) return;
+    T.board[cell] = T.turn;
+    T.note = '';
+    const j = judge(T.board);
+    if (j) {
+      T.winner = j.winner; T.line = j.line;
+      if (j.winner === 'draw') T.draws++;
+      else { const w = j.winner === 'X' ? T.x : T.o; T.wins[w.id] = (T.wins[w.id] || 0) + 1; }
+    } else {
+      T.turn = T.turn === 'X' ? 'O' : 'X';
+    }
+    commit();
+  }
+
+  function hostRematch(fromId) {
+    if (!T || !T.winner) return;
+    const seated = [T.x && T.x.id, T.o && T.o.id];
+    if (!seated.includes(fromId) && fromId !== game.me.id) return;
+    // swap sides so the other player starts this time
+    const x = T.x; T.x = T.o; T.o = x;
+    T.board = Array(9).fill(''); T.winner = null; T.line = null; T.turn = 'X'; T.round++; T.note = '';
+    reconcileSeats(true); // fills any empty seat and commits
+  }
+
+  // ---------- client side ----------
+  function mySeat(v) {
+    if (!v) return null;
+    if (v.x && v.x.id === game.me.id) return 'X';
+    if (v.o && v.o.id === game.me.id) return 'O';
+    return null;
+  }
+
+  function clickCell(i) {
+    const v = view;
+    if (!v || v.winner || !v.x || !v.o || v.board[i]) return;
+    if (mySeat(v) !== v.turn) return;
+    if (game.isHost) { hostMove(i, game.me.id, v.round); return; }
+    sendMove(i, v.round);
+  }
+  function sendMove(cell, round) {
+    if (pending) clearTimeout(pending.timer);
+    game.send({ type: 'move', cell, round });
+    // Retry if the host didn't apply it (e.g. the host just left and a new one took over).
+    pending = { cell, round, timer: setTimeout(() => {
+      const v = view;
+      if (pending && v && v.round === round && !v.board[cell] && mySeat(v) === v.turn && !v.winner) {
+        if (game.isHost) hostMove(cell, game.me.id, round); else sendMove(cell, round);
+      }
+    }, 1500) };
+  }
+
+  $('rematch').addEventListener('click', () => {
+    if (game.isHost) hostRematch(game.me.id); else game.send({ type: 'rematch' });
+  });
+  $('leave').addEventListener('click', () => game.leave());
+
+  // ---------- render ----------
+  function render() {
+    const v = view;
+    const st = $('status');
+    st.className = 'status';
+    if (!v) { st.textContent = 'Waiting for the host…'; return; }
+    const seat = mySeat(v);
+    const ready = v.x && v.o;
+    for (const k of ['X', 'O']) {
+      const s = k === 'X' ? v.x : v.o;
+      $('name' + k).innerHTML = s ? `<span class="dot" style="background:${esc(colorOf(s.id))}"></span>${esc(s.name)}${s.id === game.me.id ? ' (you)' : ''}` : 'waiting…';
+      const w = s ? (v.wins[s.id] || 0) : 0;
+      $('wins' + k).textContent = `${w} win${w === 1 ? '' : 's'}`;
+      $('seat' + k).classList.toggle('turn', !!(ready && !v.winner && v.turn === k));
+    }
+    $('draws').textContent = v.draws;
+    cells.forEach((c, i) => {
+      const m = v.board[i];
+      c.textContent = m === 'X' ? '✕' : m === 'O' ? '◯' : '';
+      c.className = 'cell' + (m ? ' ' + m : '') +
+        (v.line && v.line.includes(i) ? ' win' : '') +
+        (!m && ready && !v.winner && seat === v.turn ? ' can' : '');
+    });
+    if (!ready) {
+      st.textContent = (v.note ? v.note + ' ' : '') + 'Waiting for a second player…'; st.classList.add('wait');
+    } else if (v.winner === 'draw') {
+      st.textContent = "It's a draw!";
+    } else if (v.winner) {
+      const w = v.winner === 'X' ? v.x : v.o;
+      st.textContent = w.id === game.me.id ? '🎉 You win!' : `${w.name} wins!`;
+      st.classList.add(w.id === game.me.id ? 'good' : seat ? 'bad' : 'good');
+    } else {
+      const t = v.turn === 'X' ? v.x : v.o;
+      st.textContent = t.id === game.me.id ? 'Your turn' : `${t.name}'s turn`;
+      if (t.id === game.me.id) st.classList.add('good');
+    }
+    $('rematch').classList.toggle('hidden', !(v.winner && (seat || game.isHost)));
+    const spectators = game.players.filter((p) => (!v.x || p.id !== v.x.id) && (!v.o || p.id !== v.o.id));
+    $('spect').textContent = spectators.length
+      ? (seat ? 'Watching: ' : 'You are watching. Spectators: ') + spectators.map((p) => p.name).join(', ')
+      : '';
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  // ---------- events ----------
+  game.on('state', (key, value, fromId) => {
+    if (key !== 'ttt') return;
+    if (game.isHost && T) {
+      // The host's own echo can lag behind newer local commits, so only adopt writes from
+      // someone else (two hosts can briefly overlap during a hand-over).
+      if (fromId !== game.me.id && value) T = clone(value);
+      view = clone(T);
+    } else view = value;
+    if (pending && value && (value.round !== pending.round || value.board[pending.cell])) { clearTimeout(pending.timer); pending = null; }
+    render();
+  });
+  game.on('message', (data, fromId) => {
+    if (!game.isHost || !data) return;
+    if (data.type === 'move') hostMove(data.cell | 0, fromId, data.round);
+    else if (data.type === 'rematch') hostRematch(fromId);
+  });
+  game.on('players', () => { if (game.isHost) reconcileSeats(false); render(); });
+  game.on('host', (isHost) => { if (isHost) hostTakeOver(); render(); });
+  game.on('end', () => { $('status').textContent = 'Game ended.'; });
+
+  if (game.isHost) hostTakeOver();
+  render();
+})();
+</script>
+</body>
+</html>

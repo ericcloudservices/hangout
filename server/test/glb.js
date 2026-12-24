@@ -1,5 +1,5 @@
 // Builds a minimal valid GLB: 12-byte header + one JSON chunk.
-export function makeGLB(json = { asset: { version: '2.0', generator: 'hangoutvr-test' } }) {
+export function makeGLB(json = { asset: { version: '2.0', generator: 'hangout-test' } }) {
   let jsonBuf = Buffer.from(JSON.stringify(json), 'utf8');
   const pad = (4 - (jsonBuf.length % 4)) % 4;
   if (pad) jsonBuf = Buffer.concat([jsonBuf, Buffer.alloc(pad, 0x20)]);

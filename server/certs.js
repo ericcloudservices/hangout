@@ -49,7 +49,7 @@ async function generateWithSelfsigned(names) {
   const pems = await selfsigned.generate(
     [
       { name: 'commonName', value: names.dns.find((d) => d !== 'localhost') || 'localhost' },
-      { name: 'organizationName', value: 'HangoutVR self-signed' },
+      { name: 'organizationName', value: 'Hangout self-signed' },
     ],
     {
       keyType: 'rsa',
@@ -81,7 +81,7 @@ function generateWithOpenssl(names, dir) {
   execFileSync('openssl', [
     'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-nodes', '-days', '820',
     '-keyout', keyPath, '-out', certPath,
-    '-subj', '/CN=HangoutVR self-signed',
+    '-subj', '/CN=Hangout self-signed',
     '-addext', `subjectAltName=${san}`,
     '-addext', 'extendedKeyUsage=serverAuth',
   ], { stdio: 'ignore' });

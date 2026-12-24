@@ -1,4 +1,4 @@
-// HangoutVR — player avatar: default cute primitive character or an uploaded GLB, name tag, mouth, simple animation.
+// Hangout — player avatar: default cute primitive character or an uploaded GLB, name tag, mouth, simple animation.
 import * as THREE from 'three';
 import { loadGLTF, normalizeAvatar, findMouthRig } from './assets.js';
 
@@ -394,7 +394,9 @@ export class Avatar {
     }
     this._moving = !!moving;
     this._target.copy(this.object3D.position);
-    if (!this._hasTarget) this._lastPos.copy(this.object3D.position);
+    // Only seed _lastPos on the first pose; re-seeding every frame made the measured
+    // speed always 0, so the local avatar never played its walk/run animation.
+    if (!this._posed) { this._lastPos.copy(this.object3D.position); this._posed = true; }
     this._hasTarget = false; // local avatars are not interpolated
   }
 
@@ -435,8 +437,10 @@ export class Avatar {
     const speed = moving ? this._speed : 0;
 
     // walk phase & swing amount
-    this._phase += (moving ? Math.max(speed, 1.2) * 4.2 : 0) * dt;
-    const swingTarget = moving ? THREE.MathUtils.clamp(speed / 3, 0.35, 1) : 0;
+    // walking (~3 m/s) vs running (~6 m/s): running cycles faster and swings wider
+    this._phase += (moving ? Math.max(Math.min(speed, 3), 1.2) * 4.2 + Math.max(speed - 3, 0) * 2.6 : 0) * dt;
+    const swingTarget = moving
+      ? THREE.MathUtils.clamp(speed / 3, 0.35, 1) + THREE.MathUtils.clamp((speed - 3) / 3, 0, 1) * 0.4 : 0;
     this._swing += (swingTarget - this._swing) * (1 - Math.exp(-dt * 8));
     const sw = this._swing;
     const ph = this._phase;

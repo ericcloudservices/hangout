@@ -20,7 +20,7 @@ done
 
 openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 820 \
   -keyout "$OUT/key.pem" -out "$OUT/cert.pem" \
-  -subj "/CN=$HOST/O=HangoutVR self-signed" \
+  -subj "/CN=$HOST/O=Hangout self-signed" \
   -addext "subjectAltName=$SAN" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
 chmod 600 "$OUT/key.pem"
 echo "Wrote $OUT/cert.pem and $OUT/key.pem"

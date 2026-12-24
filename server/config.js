@@ -61,4 +61,10 @@ export const config = {
   ICE_SERVERS: iceServersEnv(),
   WS_MAX_PAYLOAD: 64 * 1024,
   HEARTBEAT_MS: intEnv('HEARTBEAT_MS', 15000, 1000, 600000),
+
+  // Sharing (server/tunnel.js). TUNNEL=1 (or `npm run share`, or `npm start -- --share`) starts a
+  // Cloudflare quick tunnel; PUBLIC_URL is a fixed public link (Tailscale Funnel, named tunnel) shown instead.
+  TUNNEL: boolEnv('TUNNEL', false) || process.argv.includes('--share'),
+  PUBLIC_URL: (process.env.PUBLIC_URL || '').trim(),
+  CLOUDFLARED_PATH: process.env.CLOUDFLARED_PATH || '',
 };

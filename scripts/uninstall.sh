@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes the HangoutVR systemd service and firewall rules.
+# Removes the Hangout systemd service and firewall rules.
 # Keeps uploads/, data/ and certs/ unless --purge is given.
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,10 +11,10 @@ PURGE=0
 if [[ $EUID -eq 0 ]]; then SUDO=""; else SUDO="sudo"; fi
 say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 
-if command -v systemctl >/dev/null && [[ -f /etc/systemd/system/hangoutvr.service ]]; then
+if command -v systemctl >/dev/null && [[ -f /etc/systemd/system/hangout.service ]]; then
   say "Stopping and removing systemd service"
-  $SUDO systemctl disable --now hangoutvr 2>/dev/null || true
-  $SUDO rm -f /etc/systemd/system/hangoutvr.service
+  $SUDO systemctl disable --now hangout 2>/dev/null || true
+  $SUDO rm -f /etc/systemd/system/hangout.service
   $SUDO systemctl daemon-reload
 else
   say "No systemd service installed"

@@ -1,4 +1,4 @@
-# HangoutVR — shared build spec (the contract between all modules)
+# Hangout — shared build spec (the contract between all modules)
 
 A browser-based multiplayer social 3D space (in the spirit of VR social apps). Players open
 `https://<laptop-ip>:8443/` in a browser, pick a name, optionally enable their mic, walk around
@@ -172,6 +172,6 @@ remote audio: each client sends its own mic level over the websocket as `talk`.
   and every LAN IPv4 address. Or use `TLS_CERT`/`TLS_KEY` env paths if provided. `HTTPS=0` disables HTTPS.
 - At startup, print the URLs to share: `https://192.168.x.y:8443`.
 - `scripts/install.sh` (Debian/Ubuntu/Fedora friendly): installs Node 20+ if missing, runs `npm ci` or `npm install`, optionally opens firewall ports (ufw or firewalld) and
-  installs a **systemd service** (`scripts/hangoutvr.service` template) so it starts on boot. Also add `scripts/uninstall.sh`.
+  installs a **systemd service** (`scripts/hangout.service` template) so it starts on boot. Also add `scripts/uninstall.sh`.
 - README: quick start, how friends join (same Wi-Fi, accept the cert warning once), playing over the internet (Tailscale, or
   router port-forwarding, or a Cloudflare Tunnel, with caveats), uploading from Blender (link to docs/BLENDER_GUIDE.md), and troubleshooting.

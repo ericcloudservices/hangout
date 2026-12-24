@@ -1,9 +1,10 @@
-// WebSocket room: implements the protocol in SPEC.md.
+// WebSocket room: implements the protocol in docs/dev/SPEC.md.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { sanitizeUploadUrl, cleanText } from './assets.js';
+import { createMinigames } from './minigames.js';
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const PALETTE = ['#4fa3ff', '#ff6b6b', '#ffd93d', '#6bcb77', '#c77dff', '#ff9f43', '#00d2d3', '#f78fb3'];
@@ -72,6 +73,13 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
 
   const wss = new WebSocketServer({ noServer: true, maxPayload, perMessageDeflate: false });
 
+  // Minigame sessions (server/minigames.js). sendTo accepts an object or a pre-serialised string.
+  const minigames = createMinigames({
+    sendTo: (id, obj) => { const c = clients.get(id); if (c && c.ws.readyState === WebSocket.OPEN) c.ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); },
+    broadcast: (obj) => broadcast(obj),
+    getPeer: (id) => clients.get(id)?.peer,
+  });
+
   function newId() {
     let id;
     do { id = crypto.randomBytes(4).toString('base64url').replace(/[-_]/g, '').slice(0, 6); } while (!id || id.length < 4 || clients.has(id) || id === 'system');
@@ -117,7 +125,7 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
       m: 0,
     };
     const client = { ws, peer, limit: bucket(60, 120), chatLimit: bucket(1, 5), alive: true };
-    send(ws, { t: 'welcome', id, peers: [...clients.values()].map((c) => peerOut(c.peer)), map });
+    send(ws, { t: 'welcome', id, peers: [...clients.values()].map((c) => peerOut(c.peer)), map, minigames: minigames.list() });
     clients.set(id, client);
     pending.delete(ws);
     broadcast({ t: 'join', peer: peerOut(peer) }, id);
@@ -181,6 +189,10 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
         send(target.ws, { t: 'signal', from: peer.id, data: msg.data });
         return;
       }
+      case 'mg': {
+        minigames.handle(client, msg);
+        return;
+      }
       case 'ping': {
         send(ws, { t: 'pong', ts: finite(msg.ts) ? msg.ts : Date.now() });
         return;
@@ -227,6 +239,7 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
       pending.delete(ws);
       if (client && clients.get(client.peer.id) === client) {
         clients.delete(client.peer.id);
+        minigames.onLeave(client.peer.id);
         broadcast({ t: 'leave', id: client.peer.id });
         systemChat(`${client.peer.name} left`);
         console.log(`[room] - ${client.peer.name} (${client.peer.id}) — ${clients.size} online`);

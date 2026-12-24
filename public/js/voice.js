@@ -1,4 +1,4 @@
-// HangoutVR — voice chat (mesh WebRTC audio + local mic level meter).
+// Hangout — voice chat (mesh WebRTC audio + local mic level meter).
 // Browser ES module, no dependencies. See docs/VOICE.md.
 //
 // Topology: one RTCPeerConnection per remote peer (full mesh).

@@ -1,0 +1,32 @@
+# systemd unit template for Hangout. scripts/install.sh fills in the @PLACEHOLDERS@
+# and installs it as /etc/systemd/system/hangout.service.
+[Unit]
+Description=Hangout multiplayer 3D hangout server
+Documentation=file://@APP_DIR@/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@APP_DIR@
+ExecStart=@NODE@ @APP_DIR@/server/index.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+Environment=PORT=@PORT@
+Environment=HTTP_PORT=@HTTP_PORT@
+# Optional overrides go in this file (KEY=value per line), e.g. MAX_PLAYERS=16
+# TUNNEL=1 starts a Cloudflare quick tunnel (public link; see docs/SHARING.md). Show the link with:
+#   journalctl -u hangout | grep trycloudflare | tail -1      or      cat @APP_DIR@/data/share-url.txt
+# PUBLIC_URL=https://<machine>.<tailnet>.ts.net shows a fixed link (e.g. Tailscale Funnel) instead.
+EnvironmentFile=-/etc/default/hangout
+# Light hardening that does not get in the way of writing uploads/, data/ and certs/.
+NoNewPrivileges=true
+PrivateTmp=true
+# Stopping the service also stops the cloudflared child process (default, spelled out on purpose).
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

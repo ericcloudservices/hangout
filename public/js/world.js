@@ -1,4 +1,4 @@
-// HangoutVR — the world: lights, sky, fog, the default plaza map, uploaded maps and collision queries.
+// Hangout — the world: lights, sky, fog, the default plaza map, uploaded maps and collision queries.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGLTF } from './assets.js';

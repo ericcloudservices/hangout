@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# HangoutVR installer for a spare Linux laptop (Debian/Ubuntu/Mint, Fedora, Arch).
+# Hangout installer for a spare Linux laptop (Debian/Ubuntu/Mint, Fedora, Arch).
 # Idempotent: safe to run again after pulling updates.
 #
 #   ./scripts/install.sh              # interactive
 #   ./scripts/install.sh --yes        # accept all defaults (firewall + service)
 #   ./scripts/install.sh --no-service --no-firewall
+#   ./scripts/install.sh --tunnel     # also create a public link (Cloudflare quick tunnel); --no-tunnel to turn it off
 #
 # Env: PORT (default 8443), HTTP_PORT (default 8080)
 set -euo pipefail
@@ -15,6 +16,7 @@ HTTP_PORT="${HTTP_PORT:-8080}"
 ASSUME_YES=0
 DO_SERVICE=ask
 DO_FIREWALL=ask
+DO_TUNNEL=ask
 
 for arg in "$@"; do
   case "$arg" in
@@ -23,7 +25,9 @@ for arg in "$@"; do
     --service) DO_SERVICE=yes ;;
     --no-firewall) DO_FIREWALL=no ;;
     --firewall) DO_FIREWALL=yes ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    --tunnel) DO_TUNNEL=yes ;;
+    --no-tunnel) DO_TUNNEL=no ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -38,6 +42,13 @@ ask() { # ask "question" -> 0 for yes
   if [[ ! -t 0 ]]; then return 0; fi
   read -r -p "$q [Y/n] " ans || true
   [[ -z "$ans" || "$ans" =~ ^[Yy] ]]
+}
+
+ask_no() { # ask_no "question" -> 0 only for an explicit yes (default No, also with --yes)
+  local q="$1"
+  if [[ ! -t 0 ]]; then return 1; fi
+  read -r -p "$q [y/N] " ans || true
+  [[ "$ans" =~ ^[Yy] ]]
 }
 
 # Who should own/run the service: the human who invoked the script, even through sudo.
@@ -123,8 +134,8 @@ as_user mkdir -p uploads/avatars uploads/maps data certs
 open_firewall() {
   if command -v ufw >/dev/null && $SUDO ufw status 2>/dev/null | grep -q "Status: active"; then
     say "Opening ports $PORT and $HTTP_PORT in ufw"
-    $SUDO ufw allow "$PORT/tcp" comment 'HangoutVR HTTPS' >/dev/null
-    $SUDO ufw allow "$HTTP_PORT/tcp" comment 'HangoutVR HTTP' >/dev/null
+    $SUDO ufw allow "$PORT/tcp" comment 'Hangout HTTPS' >/dev/null
+    $SUDO ufw allow "$HTTP_PORT/tcp" comment 'Hangout HTTP' >/dev/null
   elif command -v firewall-cmd >/dev/null && $SUDO firewall-cmd --state >/dev/null 2>&1; then
     say "Opening ports $PORT and $HTTP_PORT in firewalld"
     $SUDO firewall-cmd --permanent --add-port="$PORT/tcp" >/dev/null
@@ -138,25 +149,62 @@ if [[ $DO_FIREWALL == yes ]] || { [[ $DO_FIREWALL == ask ]] && ask "Open TCP por
   open_firewall
 fi
 
-# 4. systemd service
+# 4. Optional public link (Cloudflare quick tunnel). See docs/SHARING.md.
+ENV_FILE=/etc/default/hangout
+set_env_var() { # set_env_var KEY VALUE  -> writes KEY=VALUE into $ENV_FILE (replacing an old line)
+  local key="$1" val="$2"
+  $SUDO touch "$ENV_FILE"
+  $SUDO sed -i "/^${key}=/d" "$ENV_FILE"
+  echo "${key}=${val}" | $SUDO tee -a "$ENV_FILE" >/dev/null
+}
+install_cloudflared() {
+  if command -v cloudflared >/dev/null; then say "cloudflared $(cloudflared --version 2>/dev/null | head -1) found"; return 0; fi
+  if [[ $PM == apt ]]; then
+    say "Installing cloudflared from Cloudflare's apt repository (pkg.cloudflare.com)"
+    $SUDO apt-get install -y curl ca-certificates
+    $SUDO mkdir -p --mode=0755 /usr/share/keyrings
+    curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | $SUDO tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null
+    echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' \
+      | $SUDO tee /etc/apt/sources.list.d/cloudflared.list >/dev/null
+    $SUDO apt-get update -y && $SUDO apt-get install -y cloudflared
+  else
+    warn "Automatic cloudflared install is only set up for Debian/Ubuntu. Install it yourself:"
+    warn "  Fedora/RHEL: sudo dnf install cloudflared   (after adding https://pkg.cloudflare.com/cloudflared.repo)"
+    warn "  Arch:        sudo pacman -S cloudflared"
+    warn "  Any distro:  https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/"
+    warn "Then run: sudo systemctl restart hangout"
+    return 1
+  fi
+  command -v cloudflared >/dev/null
+}
+if [[ $DO_TUNNEL == yes ]] || { [[ $DO_TUNNEL == ask ]] && ask_no "Create a public link with Cloudflare quick tunnel? (friends outside your Wi-Fi can join; the link changes on every restart)"; }; then
+  install_cloudflared || warn "cloudflared is not installed yet; the server runs LAN-only until it is."
+  set_env_var TUNNEL 1
+  say "TUNNEL=1 written to $ENV_FILE"
+  TUNNEL_ON=1
+elif [[ $DO_TUNNEL == no ]]; then
+  if [[ -f $ENV_FILE ]]; then set_env_var TUNNEL 0; say "TUNNEL=0 written to $ENV_FILE (public link off)"; fi
+fi
+
+# 5. systemd service
 install_service() {
   command -v systemctl >/dev/null || { warn "systemd not found; start manually with: npm start"; return; }
-  say "Installing systemd service hangoutvr (runs as $RUN_USER)"
+  say "Installing systemd service hangout (runs as $RUN_USER)"
   local tmp; tmp="$(mktemp)"
   sed -e "s|@USER@|$RUN_USER|g" -e "s|@GROUP@|$RUN_GROUP|g" -e "s|@APP_DIR@|$APP_DIR|g" \
       -e "s|@NODE@|$NODE_BIN|g" -e "s|@PORT@|$PORT|g" -e "s|@HTTP_PORT@|$HTTP_PORT|g" \
-      "$APP_DIR/scripts/hangoutvr.service" > "$tmp"
-  $SUDO install -m 0644 "$tmp" /etc/systemd/system/hangoutvr.service
+      "$APP_DIR/scripts/hangout.service" > "$tmp"
+  $SUDO install -m 0644 "$tmp" /etc/systemd/system/hangout.service
   rm -f "$tmp"
   $SUDO systemctl daemon-reload
-  $SUDO systemctl enable hangoutvr >/dev/null 2>&1
-  $SUDO systemctl restart hangoutvr
+  $SUDO systemctl enable hangout >/dev/null 2>&1
+  $SUDO systemctl restart hangout
   sleep 2
-  if $SUDO systemctl is-active --quiet hangoutvr; then
-    say "Service is running. Logs: journalctl -u hangoutvr -f"
-    $SUDO journalctl -u hangoutvr -n 30 --no-pager -o cat 2>/dev/null | sed -n '/HangoutVR is running/,/└/p' || true
+  if $SUDO systemctl is-active --quiet hangout; then
+    say "Service is running. Logs: journalctl -u hangout -f"
+    $SUDO journalctl -u hangout -n 30 --no-pager -o cat 2>/dev/null | sed -n '/Hangout is running/,/└/p' || true
   else
-    warn "Service failed to start. Check: journalctl -u hangoutvr -e"
+    warn "Service failed to start. Check: journalctl -u hangout -e"
   fi
 }
 if [[ $DO_SERVICE == yes ]] || { [[ $DO_SERVICE == ask ]] && ask "Install and start the systemd service (starts on boot)?"; }; then
@@ -170,6 +218,16 @@ echo
 say "Done. Friends on the same Wi-Fi can open:"
 for ip in $IPS; do [[ "$ip" == *.* ]] && echo "      https://$ip:$PORT"; done
 echo "    (accept the self-signed certificate warning once; it's needed for microphones)"
+if [[ ${TUNNEL_ON:-0} == 1 ]]; then
+  echo
+  say "Public link (for friends anywhere; it changes on every restart):"
+  sleep 5
+  if [[ -s "$APP_DIR/data/share-url.txt" ]]; then echo "      $(cat "$APP_DIR/data/share-url.txt")"; fi
+  echo "    See the current link any time with:"
+  echo "      cat $APP_DIR/data/share-url.txt"
+  echo "      journalctl -u hangout | grep trycloudflare | tail -1"
+  echo "    Or click the 🔗 Invite button in the game. Permanent link: docs/SHARING.md"
+fi
 echo
 echo "Tip: to keep the laptop running with the lid closed, set HandleLidSwitch=ignore in"
 echo "     /etc/systemd/logind.conf and run: sudo systemctl restart systemd-logind  (see README)"
