@@ -1,0 +1,7 @@
+{
+  "title": "Zombies",
+  "description": "Co-op wave survival. Board up the windows, earn points, open new rooms, buy guns from the walls and the Lucky Crate, grab perks and revive your friends. How many rounds can you last?",
+  "icon": "🧟",
+  "minPlayers": 1,
+  "maxPlayers": 8
+}

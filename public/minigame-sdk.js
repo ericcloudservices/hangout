@@ -81,7 +81,7 @@
     setMove: function (opts) { post('setMove', { opts: copyProps(opts) }); },
     /** v2: how often 'tick' fires (5..30 per second, default 10). */
     setTickRate: function (hz) { post('setTickRate', { hz: +hz }); },
-    // Visual-only avatar animation on THIS screen: 'roll' {dir:[dx,dz], duration}, 'slash' {duration}, 'block' {on}
+    // Visual-only avatar animation on THIS screen: 'roll' {dir:[dx,dz], duration}, 'slash' {duration}, 'block' {on}, 'aim' {on}
     anim: function (playerId, name, opts) { post('anim', { playerId: String(playerId), name: String(name), opts: copyProps(opts) }); },
     /** v2: native HUD drawn by the game: { bars:[{label, value, max, color}], text, big } or null to hide. */
     hud: function (spec) { post('hud', { spec: spec ? JSON.parse(JSON.stringify(spec)) : null }); },

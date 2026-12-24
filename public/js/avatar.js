@@ -63,6 +63,8 @@ export class Avatar {
     this._anims = {};      // name -> { start, dur, opts }
     this._blockAmt = 0;
     this._blockOn = false;
+    this._aimAmt = 0;
+    this._aimOn = false;
 
     // motion state
     this._target = new THREE.Vector3();
@@ -439,9 +441,11 @@ export class Avatar {
    *  'roll'  { dir: [dx, dz] world direction, duration }  tumble forward along dir
    *  'slash' { duration }                                 right-arm sword swing
    *  'block' { on }                                       raise the left arm (held)
+   *  'aim'   { on }                                       right arm forward, left hand supporting (held, e.g. a gun)
    */
   playAnim(name, opts = {}) {
     if (name === 'block') { this._blockOn = !!opts.on; return; }
+    if (name === 'aim') { this._aimOn = !!opts.on; return; }
     if (name !== 'roll' && name !== 'slash') return;
     const dur = THREE.MathUtils.clamp(+opts.duration || (name === 'roll' ? 0.45 : 0.42), 0.1, 2);
     this._anims[name] = { start: this._time, dur, opts };
@@ -525,6 +529,16 @@ export class Avatar {
         const k = this._blockAmt;
         p.armL.rotation.x += (1.35 - p.armL.rotation.x) * k;
         p.armL.rotation.z += (0.6 - p.armL.rotation.z) * k;
+      }
+      this._aimAmt += ((this._aimOn ? 1 : 0) - this._aimAmt) * (1 - Math.exp(-dt * 16));
+      if (this._aimAmt > 0.01) {
+        const k = this._aimAmt;
+        p.armR.rotation.x += (1.5 - p.armR.rotation.x) * k;
+        p.armR.rotation.z += (0.05 - p.armR.rotation.z) * k;
+        if (this._blockAmt < 0.01) {
+          p.armL.rotation.x += (1.35 - p.armL.rotation.x) * k;
+          p.armL.rotation.z += (0.75 - p.armL.rotation.z) * k;
+        }
       }
       const sl = this._anims.slash;
       if (sl) {

@@ -163,7 +163,7 @@ function cleanProps(p, base = {}) {
     o.gear = {
       weapon: WEAPONS.has(g.weapon) ? g.weapon : 'none', shield: !!g.shield, helmet: g.helmet === 'full' ? 'full' : !!g.helmet, crown: !!g.crown, fat: !!g.fat,
       cape: g.cape ? col(g.cape, '#7a1d1d') : null, skin: col(g.skin, '#e9c9a1'), metal: col(g.metal, '#9aa3ad'),
-      shieldColor: col(g.shieldColor, '#7b5a34'),
+      shieldColor: col(g.shieldColor, '#7b5a34'), eyes: g.eyes ? col(g.eyes, null) : null,
     };
   }
   return o;
@@ -203,7 +203,7 @@ function buildHumanoid(props) {
     fig.add(box(1.02, 0.1, 0.8, cachedMat('#3a2a12'), 0, 0.92, -0.02));
   }
   const head = new THREE.Mesh(geometryFor('sphere'), skin); head.scale.setScalar(0.36); head.position.set(0, 1.8, 0); head.castShadow = true; fig.add(head);
-  const eyeMat = cachedMat('#111111');
+  const eyeMat = g.eyes ? cachedMat(g.eyes, { emissive: new THREE.Color(g.eyes), emissiveIntensity: 1.6 }) : cachedMat('#111111');
   if (g.helmet !== 'full') for (const ex of [-0.07, 0.07]) { const e = new THREE.Mesh(geometryFor('sphere'), eyeMat); e.scale.setScalar(0.05); e.position.set(ex, 1.82, -0.17); fig.add(e); }
   if (g.helmet === 'full') {   // closed great helm with a visor slit and breathing holes
     fig.add(box(0.44, 0.48, 0.44, metal, 0, 1.82, 0));
@@ -574,7 +574,7 @@ export class Minigames {
     this.cur = null;
     for (const id of [...c.objects.keys()]) this._removeObj(c, id);
     try { this.movement?.reset(); } catch { /* ignore */ }
-    for (const pl of this._players()) { try { this.avatarOf?.(pl.id)?.playAnim('block', { on: false }); } catch { /* ignore */ } }
+    for (const pl of this._players()) { try { const av = this.avatarOf?.(pl.id); av?.playAnim('block', { on: false }); av?.playAnim('aim', { on: false }); } catch { /* ignore */ } }
     this._hud(null);
     if (c.teleported) { try { this.respawnFn?.(); } catch (err) { console.warn(err); } }
     if (c.iframe) { c.iframe.srcdoc = ''; c.iframe.remove(); }
@@ -666,7 +666,7 @@ export class Minigames {
         return;
       case 'hud': this._hud(m.spec); return;
       case 'anim': {
-        if (!c.limits.anim() || typeof m.playerId !== 'string' || !['roll', 'slash', 'block'].includes(m.name)) return;
+        if (!c.limits.anim() || typeof m.playerId !== 'string' || !['roll', 'slash', 'block', 'aim'].includes(m.name)) return;
         const o = m.opts && typeof m.opts === 'object' ? m.opts : {};
         const opts = {};
         if (finite(o.duration)) opts.duration = clamp(o.duration, 0.1, 2);

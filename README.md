@@ -125,7 +125,7 @@ keep shared state and show a scoreboard, but it can't touch the main game, cooki
 Open the **🎲 Games** menu to start one; everyone else gets a "Join?" prompt.
 
 - **On the host:** every folder in `minigames/` with an `index.html` shows up in the menu. Included examples:
-  Tic-tac-toe, Coin Rush, Tag and **Castle Wars** (a hard co-op assault on a randomly built maze castle, with sword, shield and dodge roll). Add or delete a folder to install or uninstall a game. No restart needed.
+  Tic-tac-toe, Coin Rush, Tag, **Zombies** (co-op wave survival with guns, doors, perks and revives) and **Castle Wars** (a hard co-op assault on a randomly built maze castle, with sword, shield and dodge roll). Add or delete a folder to install or uninstall a game. No restart needed.
 - **Made by friends:** a friend hosts their minigame anywhere (GitHub Pages is free) and pastes the link under
   "Start a minigame from a link". Nothing is uploaded to your server.
 - **Make your own:** copy `minigames/_template/`. Guide: [minigames/README.md](minigames/README.md). Full SDK

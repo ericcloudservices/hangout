@@ -207,7 +207,7 @@ down `requestAnimationFrame`, so use `tick` or `setInterval` for game logic.
 
 ### SDK v2: action games (solid worlds, figures, combat input)
 
-Added for **Castle Wars** (`minigames/castle-wars/`), and available to every minigame. Check `game.sdkVersion >= 2`.
+Added for **Castle Wars** and **Zombies** (`minigames/castle-wars/`, `minigames/zombies/`), and available to every minigame. Check `game.sdkVersion >= 2`.
 
 **New world object props** (for `world.add` / `world.update`):
 
@@ -218,7 +218,7 @@ Added for **Castle Wars** (`minigames/castle-wars/`), and available to every min
 | `dir: [x, y, z]` | Point the object's long (Y) axis along a direction, e.g. an arrow along its velocity. |
 | `vel: [x, y, z]` | The game moves the object by this velocity every frame (projectiles), so you only add and remove it. |
 | `smooth: true` | Position and yaw updates glide instead of jumping. Send updates about 10 times a second. |
-| `shape: 'humanoid'` | A simple animated figure; `p` is its feet. `size` = height in m, `color` = clothes. `gear: { weapon: 'sword'\|'axe'\|'bow'\|'spear'\|'none', shield, helmet (true, or 'full' for a closed great helm), crown, fat, cape: '#hex', shieldColor, skin, metal }`. It walks automatically while it moves. |
+| `shape: 'humanoid'` | A simple animated figure; `p` is its feet. `size` = height in m, `color` = clothes. `gear: { weapon: 'sword'\|'axe'\|'bow'\|'spear'\|'none', shield, helmet (true, or 'full' for a closed great helm), crown, fat, eyes: '#hex' (glowing), cape: '#hex', shieldColor, skin, metal }`. It walks automatically while it moves. |
 | `pose` | Humanoid pose: `idle`, `walk`, `windup`, `attack`, `block`, `aim`, `hurt` or `dead`. |
 | `flash` | Change this number to flash a humanoid white for a moment (hit feedback). |
 
@@ -229,7 +229,7 @@ game.world.batch([{ op: 'add', id: 'e1', props: {...} }, { op: 'update', id: 'e2
 game.world.attach(id, playerId, 0, { offset: [0.4, 1.0, -0.4], followYaw: true }); // in the player's local space: x right, y up, -z forward
 // Hold it in a hand instead (moves with the arm; custom avatars without a hand bone use `offset`):
 game.world.attach(id, playerId, 0, { hand: 'right', handOffset: [0, -0.28, -0.41], handRot: [-0.6, 0, 0], offset: [0.4, 1.0, -0.4], followYaw: true });
-game.anim(playerId, 'slash', { duration: 0.42 }); // visual only, on THIS screen: 'slash', 'roll' { dir: [dx, dz] }, 'block' { on: true }
+game.anim(playerId, 'slash', { duration: 0.42 }); // visual only, on THIS screen: 'slash', 'roll' { dir: [dx, dz] }, 'block' { on: true }, 'aim' { on: true } (arms forward holding a gun)
 game.dash(dx, dz, distance, duration);   // a dodge roll / dash for MY player, with wall collision
 game.setMove({ speed: 0.5, frozen: false, jump: true }); // slow down, freeze or stop jumping (reset when the minigame closes)
 game.setTickRate(30);                    // 'tick' up to 30 times a second (default 10)
