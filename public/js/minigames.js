@@ -15,6 +15,11 @@ const HTML_MAX = 2 * 1024 * 1024;
 const TICK_HZ = 10;
 const _yAxis = new THREE.Vector3(0, 1, 0);
 const _v1 = new THREE.Vector3();
+const _m1 = new THREE.Matrix4();
+const _m2 = new THREE.Matrix4();
+const _q1 = new THREE.Quaternion();
+const _e1 = new THREE.Euler();
+const _s1 = new THREE.Vector3(1, 1, 1);
 const DEFAULT_PANEL = { visible: true, width: 420, height: 480, position: 'right' };
 const LIMIT = 10000;
 
@@ -156,7 +161,7 @@ function cleanProps(p, base = {}) {
     const g = p.gear && typeof p.gear === 'object' ? p.gear : {};
     const col = (c, d) => typeof c === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim()) ? c.trim() : d;
     o.gear = {
-      weapon: WEAPONS.has(g.weapon) ? g.weapon : 'none', shield: !!g.shield, helmet: !!g.helmet, crown: !!g.crown,
+      weapon: WEAPONS.has(g.weapon) ? g.weapon : 'none', shield: !!g.shield, helmet: g.helmet === 'full' ? 'full' : !!g.helmet, crown: !!g.crown, fat: !!g.fat,
       cape: g.cape ? col(g.cape, '#7a1d1d') : null, skin: col(g.skin, '#e9c9a1'), metal: col(g.metal, '#9aa3ad'),
       shieldColor: col(g.shieldColor, '#7b5a34'),
     };
@@ -187,13 +192,27 @@ function buildHumanoid(props) {
   const root = new THREE.Group();
   const fig = new THREE.Group(); root.add(fig);
   const pivot = (x, y) => { const q = new THREE.Group(); q.position.set(x, y, 0); fig.add(q); return q; };
-  const lLeg = pivot(-0.14, 0.86), rLeg = pivot(0.14, 0.86);
-  lLeg.add(box(0.22, 0.86, 0.26, dark, 0, -0.43, 0)); rLeg.add(box(0.22, 0.86, 0.26, dark, 0, -0.43, 0));
-  const torso = box(0.62, 0.74, 0.36, body, 0, 1.22, 0); fig.add(torso);
+  const fat = !!g.fat;
+  const hx = fat ? 0.22 : 0.14, sx = fat ? 0.62 : 0.42;
+  const lLeg = pivot(-hx, 0.86), rLeg = pivot(hx, 0.86);
+  const legW = fat ? 0.3 : 0.22;
+  lLeg.add(box(legW, 0.86, legW + 0.04, dark, 0, -0.43, 0)); rLeg.add(box(legW, 0.86, legW + 0.04, dark, 0, -0.43, 0));
+  const torso = fat ? box(0.98, 0.8, 0.72, body, 0, 1.2, 0) : box(0.62, 0.74, 0.36, body, 0, 1.22, 0); fig.add(torso);
+  if (fat) {   // a big round belly and a belt
+    const belly = new THREE.Mesh(geometryFor('sphere'), body); belly.scale.set(1.05, 0.85, 0.95); belly.position.set(0, 1.08, -0.08); belly.castShadow = true; fig.add(belly);
+    fig.add(box(1.02, 0.1, 0.8, cachedMat('#3a2a12'), 0, 0.92, -0.02));
+  }
   const head = new THREE.Mesh(geometryFor('sphere'), skin); head.scale.setScalar(0.36); head.position.set(0, 1.8, 0); head.castShadow = true; fig.add(head);
   const eyeMat = cachedMat('#111111');
-  for (const ex of [-0.07, 0.07]) { const e = new THREE.Mesh(geometryFor('sphere'), eyeMat); e.scale.setScalar(0.05); e.position.set(ex, 1.82, -0.17); fig.add(e); }
-  if (g.helmet) {
+  if (g.helmet !== 'full') for (const ex of [-0.07, 0.07]) { const e = new THREE.Mesh(geometryFor('sphere'), eyeMat); e.scale.setScalar(0.05); e.position.set(ex, 1.82, -0.17); fig.add(e); }
+  if (g.helmet === 'full') {   // closed great helm with a visor slit and breathing holes
+    fig.add(box(0.44, 0.48, 0.44, metal, 0, 1.82, 0));
+    fig.add(box(0.46, 0.05, 0.46, metal, 0, 2.07, 0));
+    fig.add(box(0.36, 0.045, 0.02, dark, 0, 1.86, -0.225));
+    fig.add(box(0.02, 0.3, 0.02, dark, 0, 1.76, -0.225));
+    for (const bx of [-0.1, 0.1]) fig.add(box(0.04, 0.04, 0.02, dark, bx, 1.7, -0.225));
+    fig.add(box(0.05, 0.12, 0.3, cachedMat(g.cape || '#7a1d1d'), 0, 2.15, 0.02));
+  } else if (g.helmet) {
     const h = new THREE.Mesh(geometryFor('cylinder'), metal); h.scale.set(0.42, 0.26, 0.42); h.position.set(0, 1.9, 0); fig.add(h);
     fig.add(box(0.06, 0.2, 0.06, metal, 0, 2.1, 0));
   }
@@ -201,8 +220,8 @@ function buildHumanoid(props) {
     const c = new THREE.Mesh(geometryFor('cylinder'), cachedMat('#f2c230', { emissive: new THREE.Color('#7a5a00'), metalness: 0.8, roughness: 0.3 }));
     c.scale.set(0.34, 0.16, 0.34); c.position.set(0, 2.02, 0); fig.add(c);
   }
-  if (g.cape) fig.add(box(0.58, 1.05, 0.04, cachedMat(g.cape), 0, 1.05, 0.21));
-  const lArm = pivot(-0.42, 1.52), rArm = pivot(0.42, 1.52);
+  if (g.cape) fig.add(box(fat ? 0.9 : 0.58, 1.05, 0.04, cachedMat(g.cape), 0, 1.05, fat ? 0.38 : 0.21));
+  const lArm = pivot(-sx, 1.52), rArm = pivot(sx, 1.52);
   lArm.add(box(0.18, 0.7, 0.2, body, 0, -0.33, 0)); rArm.add(box(0.18, 0.7, 0.2, body, 0, -0.33, 0));
   lArm.add(box(0.16, 0.14, 0.16, skin, 0, -0.72, 0)); rArm.add(box(0.16, 0.14, 0.16, skin, 0, -0.72, 0));
   let weaponMesh = null;
@@ -258,8 +277,8 @@ export class Minigames {
    *  getPlayers() -> [{id, name, color, p, r, object3D?}]  (everyone in the room, including me)
    *  teleport(p, yaw)
    */
-  constructor({ scene, net, ui, world, camera, canvas = null, getMe, getPlayers, teleport, movement = null, respawn = null }) {
-    Object.assign(this, { scene, net, ui, world, camera, canvas, getMe, getPlayers, teleportFn: teleport, movement, respawnFn: respawn });
+  constructor({ scene, net, ui, world, camera, canvas = null, getMe, getPlayers, teleport, movement = null, respawn = null, avatarOf = null }) {
+    Object.assign(this, { scene, net, ui, world, camera, canvas, getMe, getPlayers, teleportFn: teleport, movement, respawnFn: respawn, avatarOf });
     this.sessions = [];
     this.known = new Set();
     this.cur = null;          // current session context
@@ -426,6 +445,22 @@ export class Minigames {
           const pl = players.find((p) => p.id === o.attach.playerId);
           if (!pl) { o.holder.visible = false; continue; }
           o.holder.visible = pr.visible !== false;
+          if (o.attach.hand) {
+            let hand = null;
+            try { hand = this.avatarOf?.(o.attach.playerId)?.getHand(o.attach.hand) || null; } catch { hand = null; }
+            if (hand) {
+              hand.updateWorldMatrix(true, false);
+              const ho = o.attach.handOffset, hr = o.attach.handRot;
+              _q1.setFromEuler(_e1.set(hr[0], hr[1], hr[2], 'YXZ'));
+              _m1.compose(_v1.set(ho[0], ho[1], ho[2]), _q1, _s1);
+              _m2.multiplyMatrices(hand.matrixWorld, _m1);
+              _m2.decompose(o.holder.position, o.holder.quaternion, o.holder.scale);
+              o.handMode = true;
+              if (pl.object3D && !pl.object3D.visible) o.holder.visible = false;
+              continue;
+            }
+          }
+          if (o.handMode) { o.handMode = false; o.holder.quaternion.identity(); o.holder.scale.set(1, 1, 1); }
           const src = pl.object3D ? pl.object3D.position : null;
           const yaw = pl.object3D ? pl.object3D.rotation.y : (+pl.r || 0);
           if (src) o.holder.position.set(src.x, src.y + o.attach.offsetY, src.z);
@@ -477,7 +512,7 @@ export class Minigames {
       panel: { ...DEFAULT_PANEL },
       ready: false,
       iframe: null,
-      limits: { toast: bucket(2, 4), teleport: bucket(10, 20), send: bucket(40, 80), world: bucket(400, 800), dash: bucket(4, 4) },
+      limits: { toast: bucket(2, 4), teleport: bucket(10, 20), send: bucket(40, 80), world: bucket(400, 800), dash: bucket(4, 4), anim: bucket(20, 40) },
       solids: new Set(), solidRef: null, tickHz: TICK_HZ, teleported: false,
     };
     this.cur = c;
@@ -539,6 +574,7 @@ export class Minigames {
     this.cur = null;
     for (const id of [...c.objects.keys()]) this._removeObj(c, id);
     try { this.movement?.reset(); } catch { /* ignore */ }
+    for (const pl of this._players()) { try { this.avatarOf?.(pl.id)?.playAnim('block', { on: false }); } catch { /* ignore */ } }
     this._hud(null);
     if (c.teleported) { try { this.respawnFn?.(); } catch (err) { console.warn(err); } }
     if (c.iframe) { c.iframe.srcdoc = ''; c.iframe.remove(); }
@@ -629,6 +665,16 @@ export class Minigames {
         if (finite(m.hz)) c.tickHz = clamp(Math.round(m.hz), 5, 30);
         return;
       case 'hud': this._hud(m.spec); return;
+      case 'anim': {
+        if (!c.limits.anim() || typeof m.playerId !== 'string' || !['roll', 'slash', 'block'].includes(m.name)) return;
+        const o = m.opts && typeof m.opts === 'object' ? m.opts : {};
+        const opts = {};
+        if (finite(o.duration)) opts.duration = clamp(o.duration, 0.1, 2);
+        if (Array.isArray(o.dir) && o.dir.length >= 2 && finite(o.dir[0]) && finite(o.dir[1])) opts.dir = [o.dir[0], o.dir[1]];
+        if ('on' in o) opts.on = !!o.on;
+        try { this.avatarOf?.(m.playerId)?.playAnim(m.name, opts); } catch (err) { console.warn(err); }
+        return;
+      }
       case 'groundHeight': {
         let y = null;
         if (finite(m.x) && finite(m.z)) {
@@ -705,7 +751,10 @@ export class Minigames {
         if (m.playerId == null) { o.attach = null; this._placeHolder(o); return; }
         const ao = m.opts && typeof m.opts === 'object' ? m.opts : {};
         const off = Array.isArray(ao.offset) && ao.offset.length === 3 && ao.offset.every(finite) ? ao.offset.map((v) => clamp(v, -20, 20)) : null;
-        o.attach = { playerId: String(m.playerId), offsetY: finite(m.offsetY) ? clamp(m.offsetY, -50, 50) : 2.3, offset: off, followYaw: !!ao.followYaw };
+        const v3 = (a, lim) => Array.isArray(a) && a.length === 3 && a.every(finite) ? a.map((v) => clamp(v, -lim, lim)) : null;
+        const hand = ao.hand === 'left' || ao.hand === 'right' ? ao.hand : null;
+        o.attach = { playerId: String(m.playerId), offsetY: finite(m.offsetY) ? clamp(m.offsetY, -50, 50) : 2.3, offset: off, followYaw: !!ao.followYaw,
+          hand, handOffset: v3(ao.handOffset, 3) || [0, 0, 0], handRot: v3(ao.handRot, 7) || [0, 0, 0] };
         return;
       }
       default: return;

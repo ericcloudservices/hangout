@@ -81,6 +81,8 @@
     setMove: function (opts) { post('setMove', { opts: copyProps(opts) }); },
     /** v2: how often 'tick' fires (5..30 per second, default 10). */
     setTickRate: function (hz) { post('setTickRate', { hz: +hz }); },
+    // Visual-only avatar animation on THIS screen: 'roll' {dir:[dx,dz], duration}, 'slash' {duration}, 'block' {on}
+    anim: function (playerId, name, opts) { post('anim', { playerId: String(playerId), name: String(name), opts: copyProps(opts) }); },
     /** v2: native HUD drawn by the game: { bars:[{label, value, max, color}], text, big } or null to hide. */
     hud: function (spec) { post('hud', { spec: spec ? JSON.parse(JSON.stringify(spec)) : null }); },
     end: function () { post('end'); },
@@ -167,7 +169,7 @@
     game: game,
     on: game.on, off: game.off, send: game.send, setState: game.setState, teleport: game.teleport,
     setPanel: game.setPanel, toast: game.toast, scoreboard: game.scoreboard, leave: game.leave, end: game.end,
-    world: game.world, dash: game.dash, setMove: game.setMove, setTickRate: game.setTickRate, hud: game.hud,
+    world: game.world, dash: game.dash, setMove: game.setMove, setTickRate: game.setTickRate, hud: game.hud, anim: game.anim,
   };
 
   if (inGame) {

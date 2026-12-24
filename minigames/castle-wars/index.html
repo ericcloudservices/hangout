@@ -32,9 +32,10 @@
 <div class="wrap">
   <div id="lobby">
     <h1>🏰 Castle <span>Wars</span></h1>
-    <p>Cross the field, get past the moat, storm the walls and <b>slay the king</b> in his throne room.
-       Warriors swarm the field and courtyard, archers rain arrows from the walls, and armoured knights guard the king.
-       It's meant to be hard: work together, block, and dodge.</p>
+    <p>Cross the field, get past the moat, fight through the <b>maze</b> inside the walls and <b>slay the king</b>.
+       The castle is built differently every round. Warriors swarm the field and the maze, archers shoot from the walls,
+       and the <b>throne room stays sealed</b> until your team has slain enough warriors and archers.
+       Then the doors open: the fat king will run from you and hide behind his armoured knights.</p>
     <div class="box">
       <table>
         <tr><td>Attack</td><td>Left click or <kbd>F</kbd></td></tr>
@@ -45,10 +46,11 @@
       </table>
     </div>
     <ul class="muted">
+      <li>Archers need a clear shot: walls and rocks protect you.</li>
       <li>Knights' shields stop most frontal hits: strike them from the side or behind.</li>
       <li>The moat is freezing and hurts. Cross by the drawbridge; climb out on the ramps if you fall in.</li>
-      <li>Ramps inside the gate lead up onto the walls if you want to take out the archers.</li>
-      <li>3 lives each. Fallen enemies stay dead, so every push counts. If everyone runs out of lives, the castle wins.</li>
+      <li>Ramps just inside the gate lead up onto the walls, where the archers stand. The maze walls have spikes on top.</li>
+      <li>3 lives each. Fallen enemies stay dead for the round. If everyone runs out of lives, the castle wins.</li>
     </ul>
     <div class="row">
       <button id="start">Storm the castle</button>
@@ -73,204 +75,346 @@
   const W = game.world;
 
   // ---------------------------------------------------------------------------
-  // Arena layout. The castle is built on a platform high above the normal map
-  // (y = 100) so it never collides with the hangout's own props.
-  // -z is "north", toward the castle. Camp (spawn) is in the south.
+  // Fixed arena frame. The castle sits on a platform high above the normal map
+  // (y = 100). -z is "north", toward the castle; the camp (spawn) is in the south.
+  // The inside of the walls is a random maze, rebuilt from a seed every round.
   // ---------------------------------------------------------------------------
   const B = 100;
   const CAMP = [0, B + 0.6, 38];
-  const CAMP_Z = 30;                 // z above this = safe camp, enemies ignore you
-  const KEEP = { x0: -12.5, x1: 12.5, z0: -96.5, z1: -71.5 };
-  const ISLAND = { x0: -29, x1: 29, z0: -99, z1: -41 };
+  const CAMP_Z = 30;                       // z above this = safe camp, enemies ignore you
   const MOAT = { x0: -37, x1: 37, z0: -107, z1: -33 };
+  const ISLAND = { x0: -29, x1: 29, z0: -99, z1: -41 };   // inside the outer walls
+  const N = 11, CS = 58 / 11, X0 = -29, Z0 = -99;           // maze grid: 11 x 11 cells
+  const KC0 = 2, KC1 = 8, KR1 = 4;                           // keep = cols 2..8, rows 0..4
+  const KX = X0 + (KC1 + 1) * CS;                            // 18.45
+  const KZ = Z0 + (KR1 + 1) * CS;                            // -72.64 (keep's south wall line)
+  const KEEP = { x0: -KX + 0.6, x1: KX - 0.6, z0: -99, z1: KZ - 0.6 };
+  const WH = B + 7, KH = B + 9, MH = B + 4;                  // outer wall, keep wall, maze wall tops
   const ARROW_SPEED = 30, ARROW_DMG = 12;
+  const QUOTA = 26;                                          // warriors + archers to slay before the doors open
 
   const P = {                         // player tuning
     hp: 100, stamina: 100, potions: 3, lives: 3,
-    atkCost: 14, atkCd: 0.5, atkRange: 2.7, atkArc: 1.15, atkDmg: 22,
-    dodgeCost: 22, dodgeCd: 0.65, dodgeDist: 5, dodgeTime: 0.42, iframes: [0.02, 0.36],
+    atkCost: 14, atkCd: 0.5, atkRange: 2.7, atkArc: 1.15, atkDmg: 22, atkHitAt: 190,
+    dodgeCost: 22, dodgeCd: 0.7, dodgeDist: 4.8, dodgeTime: 0.5, iframes: [0.03, 0.4],
     regen: 34, regenDelay: 0.7, heal: 45, drinkTime: 1.1,
   };
   const TYPES = {
-    W: { hp: 40, speed: 3.3, dmg: 14, range: 1.9, windup: 0.55, cd: 1.4, aggro: 16, color: '#8b2f2f', size: 1.8, gear: { weapon: 'sword', helmet: false, cape: null } },
-    A: { hp: 30, dmg: ARROW_DMG, range: 55, color: '#3d5a2a', size: 1.75, gear: { weapon: 'bow', helmet: false } },
-    K: { hp: 130, speed: 2.7, dmg: 26, range: 2.3, windup: 0.85, cd: 1.7, aggro: 14, color: '#4a4f5c', size: 2.05, gear: { weapon: 'sword', shield: true, helmet: true, cape: '#7a1d1d', shieldColor: '#8a8f99' } },
-    B: { hp: 420, speed: 2.3, dmg: 38, range: 2.9, windup: 1.0, cd: 2.0, aggro: 14, color: '#5a1d6b', size: 2.5, gear: { weapon: 'axe', crown: true, cape: '#c9a227', skin: '#d9b48c' } },
+    W: { hp: 40, speed: 3.3, dmg: 14, range: 1.9, windup: 0.55, cd: 1.4, aggro: 16, color: '#8b2f2f', size: 1.8, gear: { weapon: 'sword' } },
+    A: { hp: 30, dmg: ARROW_DMG, range: 55, color: '#3d5a2a', size: 1.75, gear: { weapon: 'bow' } },
+    K: { hp: 130, speed: 2.7, dmg: 26, range: 2.3, windup: 0.85, cd: 1.7, aggro: 14, color: '#4a4f5c', size: 2.05, gear: { weapon: 'sword', shield: true, helmet: 'full', cape: '#7a1d1d', shieldColor: '#8a8f99', metal: '#b4bcc6' } },
+    B: { hp: 420, speed: 2.5, dmg: 38, range: 2.9, windup: 1.0, cd: 2.0, aggro: 14, color: '#5a1d6b', size: 2.3, gear: { weapon: 'axe', crown: true, fat: true, cape: '#c9a227', skin: '#e8b89a' } },
   };
   const POSE = ['idle', 'walk', 'windup', 'attack', 'aim', 'dead', 'block'];
+  const COUNTS = { field: 16, court: 14, archers: 12, knights: 6 };
 
-  // Deterministic random so every player builds the same castle and enemy roster.
+  // Small seeded random generator, so every player builds the same castle from the round's seed.
   function rng(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-  const R = rng(1337);
+
+  const dom = (id) => document.getElementById(id);
+  const inRect = (x, z, r, pad = 0) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
+  const angDiff = (a, b) => { const d = a - b; return Math.atan2(Math.sin(d), Math.cos(d)); };
+  const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
 
   // ---------------------------------------------------------------------------
-  // Castle geometry (local-only world objects; `solid` ones you can stand on / bump into).
+  // Maze grid helpers
   // ---------------------------------------------------------------------------
-  const castleOps = [];
-  let nId = 0;
-  function add(props) { castleOps.push({ op: 'add', id: 'c' + (nId++), props }); }
-  function boxAt(x0, x1, y0, y1, z0, z1, color, extra) {
-    add(Object.assign({ shape: 'box', p: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], size: [x1 - x0, y1 - y0, z1 - z0], color, solid: true }, extra || {}));
+  const isKeepCell = (c, r) => c >= KC0 && c <= KC1 && r <= KR1;
+  const inGrid = (c, r) => c >= 0 && c < N && r >= 0 && r < N;
+  const isMazeCell = (c, r) => inGrid(c, r) && !isKeepCell(c, r);
+  const cellIdx = (c, r) => r * N + c;
+  const cellCenter = (c, r) => [X0 + (c + 0.5) * CS, Z0 + (r + 0.5) * CS];
+  function cellOf(x, z) {
+    if (x <= X0 || x >= X0 + N * CS || z <= Z0 || z >= Z0 + N * CS) return null;
+    return [Math.floor((x - X0) / CS), Math.floor((z - Z0) / CS)];
   }
-  const GRASS = '#557a38', STONE = '#8f8a7e', DARK = '#6d685d', WOOD = '#6b4a2b';
-  // ground pieces around the moat
-  boxAt(-60, 60, B - 2, B, -33, 45, GRASS);
-  boxAt(-60, 60, B - 2, B, -125, -107, GRASS);
-  boxAt(-60, -37, B - 2, B, -107, -33, GRASS);
-  boxAt(37, 60, B - 2, B, -107, -33, GRASS);
-  boxAt(-31, 31, B - 2, B, -101, -39, '#a39b8b');                 // castle island / courtyard
-  boxAt(MOAT.x0, MOAT.x1, B - 4.2, B - 2.2, MOAT.z0, MOAT.z1, '#3b3628'); // moat bed
-  add({ shape: 'box', p: [0, B - 0.9, -70], size: [74, 0.1, 74], color: '#2f6f9a', opacity: 0.78 }); // water
-  // ramps out of the moat (outer bank only)
-  const ramp = (x, z, rotX, rotZ, len) => add({ shape: 'box', p: [x, B - 1.25, z], size: rotZ ? [len, 0.3, 3] : [3, 0.3, len], rot: [rotX, 0, rotZ], color: WOOD, solid: true });
-  ramp(-20, -35.6, -0.42, 0, 5.6); ramp(20, -35.6, -0.42, 0, 5.6);
-  ramp(-34.4, -80, 0, -0.42, 5.6); ramp(34.4, -80, 0, 0.42, 5.6);
-  // drawbridge
-  boxAt(-3.5, 3.5, B - 0.35, B + 0.05, -39.5, -32.5, WOOD);
-  // outer walls (7 m) with a gate in the south wall
-  const WH = B + 7;
-  boxAt(-31, -3.5, B, WH, -41, -39, STONE); boxAt(3.5, 31, B, WH, -41, -39, STONE);
-  boxAt(-3.5, 3.5, B + 4.6, WH, -41, -39, DARK);                    // gatehouse lintel
-  boxAt(-31, 31, B, WH, -101, -99, STONE);
-  boxAt(-31, -29, B, WH, -99, -41, STONE); boxAt(29, 31, B, WH, -99, -41, STONE);
-  for (let x = -30; x <= 30; x += 3) if (Math.abs(x) > 4) boxAt(x - 0.5, x + 0.5, WH, WH + 1, -39.6, -39, DARK); // merlons
-  for (const [x, z, d, h] of [[-30, -40, 6, 11], [30, -40, 6, 11], [-30, -100, 6, 11], [30, -100, 6, 11], [-5.5, -40, 4, 9.5], [5.5, -40, 4, 9.5]]) {
-    add({ shape: 'cylinder', p: [x, B + h / 2, z], size: [d, h, d], color: DARK, solid: true });
-    add({ shape: 'cone', p: [x, B + h + 1.6, z], size: [d + 0.6, 3.2, d + 0.6], color: '#7a2f2f' });
-  }
-  // ramps up onto the south wall walk (inside the courtyard)
-  add({ shape: 'box', p: [-17, B + 3.35, -42.6], size: [17.6, 0.3, 2.6], rot: [0, 0, 0.413], color: WOOD, solid: true });
-  add({ shape: 'box', p: [17, B + 3.35, -42.6], size: [17.6, 0.3, 2.6], rot: [0, 0, -0.413], color: WOOD, solid: true });
-  // the keep / throne room
-  const KH = B + 9;
-  boxAt(-14, -2.5, B, KH, -71.5, -70, STONE); boxAt(2.5, 14, B, KH, -71.5, -70, STONE);
-  boxAt(-2.5, 2.5, B + 4.2, KH, -71.5, -70, DARK);
-  boxAt(-14, 14, B, KH, -98, -96.5, STONE);
-  boxAt(-14, -12.5, B, KH, -96.5, -71.5, STONE); boxAt(12.5, 14, B, KH, -96.5, -71.5, STONE);
-  add({ shape: 'box', p: [0, B + 0.02, -82], size: [3, 0.04, 22], color: '#8e1f2a' });     // carpet
-  boxAt(-5, 5, B, B + 0.5, -95, -89, '#6e6a60');                                          // dais
-  boxAt(-1.2, 1.2, B + 0.5, B + 1.1, -94.5, -93, '#c9a227');                               // throne seat
-  boxAt(-1.2, 1.2, B + 1.1, B + 4, -95, -94.4, '#c9a227');                                 // throne back
-  for (const z of [-76, -82, -88]) for (const x of [-7, 7]) add({ shape: 'cylinder', p: [x, B + 4.5, z], size: [1.2, 9, 1.2], color: '#a7a092', solid: true });
-  for (const [x, z] of [[-12.3, -80], [12.3, -80], [-12.3, -90], [12.3, -90]]) {
-    add({ shape: 'box', p: [x, B + 5, z], size: [0.1, 3.5, 1.6], color: '#8e1f2a' });
-    add({ shape: 'sphere', p: [x > 0 ? x - 0.4 : x + 0.4, B + 3, z + 2.5], size: 0.35, color: '#ffb84d', glow: true });
-  }
-  // courtyard props
-  for (const [x, z] of [[-20, -55], [21, -60], [-22, -85], [20, -88], [-8, -50], [9, -52]]) boxAt(x - 1, x + 1, B, B + 1.4, z - 1, z + 1, WOOD);
-  add({ shape: 'cylinder', p: [-18, B + 0.6, -66], size: [2.6, 1.2, 2.6], color: DARK, solid: true });
-  add({ shape: 'cylinder', p: [-18, B + 1.25, -66], size: [2.1, 0.1, 2.1], color: '#2f6f9a' });
-  // field cover (rocks / barricades) against arrows
-  for (let i = 0; i < 12; i++) {
-    const x = (R() * 2 - 1) * 45, z = -28 + R() * 50;
-    if (Math.abs(x) < 6 && z > 14) continue;
-    const w = 1.5 + R() * 2.5, h = 1.2 + R() * 1.4;
-    add({ shape: 'box', p: [x, B + h / 2, z], size: [w, h, 0.8 + R() * 1.2], r: R() * Math.PI, color: '#7c776c', solid: true });
-  }
-  // camp
-  for (const [x, z, c] of [[-8, 40, '#b5562b'], [8, 41, '#2b6cb5'], [0, 43, '#5b2bb5']]) add({ shape: 'cone', p: [x, B + 1.3, z], size: [3.6, 2.6, 3.6], color: c, solid: true });
-  add({ shape: 'sphere', p: [0, B + 0.4, 35], size: 0.8, color: '#ff8a2b', glow: true, label: 'Camp (safe)' });
-  add({ shape: 'text', p: [0, B + 6, 30], size: 1.2, text: '🏰 Castle Wars', color: '#ffd36b' });
+  const edgeKey = (c1, r1, c2, r2) => (r1 < r2 || (r1 === r2 && c1 < c2)) ? `${c1},${r1},${c2},${r2}` : `${c2},${r2},${c1},${r1}`;
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
   // ---------------------------------------------------------------------------
-  // Enemy roster (same on every client). Index = id.
+  // Castle generation (deterministic from a seed)
+  // ---------------------------------------------------------------------------
+  let open = new Set();          // open maze edges
+  let boxes = [];                // axis-aligned boxes that block arrows / line of sight: [x0,y0,z0,x1,y1,z1]
+  let castleOps = [];
+  let castleIds = [];
+  let builtSeed = null;
+
+  function generate(seed) {
+    const R = rng(seed);
+    const ops = [];
+    boxes = [];
+    let nId = 0;
+    const add = (props, id) => { const cid = id || ('c' + seed % 100000 + '_' + (nId++)); ops.push({ op: 'add', id: cid, props }); return cid; };
+    const boxAt = (x0, x1, y0, y1, z0, z1, color, opt = {}) => {
+      add(Object.assign({ shape: 'box', p: [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], size: [x1 - x0, y1 - y0, z1 - z0], color, solid: true }, opt.props || {}), opt.id);
+      if (opt.los !== false) boxes.push([x0, y0, z0, x1, y1, z1]);
+    };
+    const GRASS = '#557a38', STONE = '#8f8a7e', DARK = '#6d685d', WOOD = '#6b4a2b', MAZE = '#7a7468';
+
+    // ground around the moat, the island, the moat bed and water
+    boxAt(-60, 60, B - 2, B, -33, 45, GRASS, { los: false });
+    boxAt(-60, 60, B - 2, B, -125, -107, GRASS, { los: false });
+    boxAt(-60, -37, B - 2, B, -107, -33, GRASS, { los: false });
+    boxAt(37, 60, B - 2, B, -107, -33, GRASS, { los: false });
+    boxAt(-31, 31, B - 2, B, -101, -39, '#a39b8b', { los: false });
+    boxAt(MOAT.x0, MOAT.x1, B - 4.2, B - 2.2, MOAT.z0, MOAT.z1, '#3b3628', { los: false });
+    add({ shape: 'box', p: [0, B - 0.9, -70], size: [74, 0.1, 74], color: '#2f6f9a', opacity: 0.78 });
+    // ramps out of the moat (outer bank only)
+    const ramp = (x, z, rotX, rotZ, len) => add({ shape: 'box', p: [x, B - 1.25, z], size: rotZ ? [len, 0.3, 3] : [3, 0.3, len], rot: [rotX, 0, rotZ], color: WOOD, solid: true });
+    ramp(-20, -35.6, -0.42, 0, 5.6); ramp(20, -35.6, -0.42, 0, 5.6);
+    ramp(-34.4, -80, 0, -0.42, 5.6); ramp(34.4, -80, 0, 0.42, 5.6);
+    boxAt(-2.5, 2.5, B - 0.35, B + 0.05, -39.5, -32.5, WOOD, { los: false });       // drawbridge
+
+    // outer walls with the gate in the middle of the south wall
+    boxAt(-31, -2.5, B, WH, -41, -39, STONE); boxAt(2.5, 31, B, WH, -41, -39, STONE);
+    boxAt(-2.5, 2.5, B + 4.6, WH, -41, -39, DARK);
+    boxAt(-31, 31, B, WH, -101, -99, STONE);
+    boxAt(-31, -29, B, WH, -99, -41, STONE); boxAt(29, 31, B, WH, -99, -41, STONE);
+    for (let x = -30; x <= 30; x += 3) if (Math.abs(x) > 3.5) boxAt(x - 0.5, x + 0.5, WH, WH + 1, -39.6, -39, DARK, { los: false });
+    // parapets on the inner edge of the wall walk (gaps where the ramps arrive)
+    const par = (x0, x1, z0, z1) => boxAt(x0, x1, WH, WH + 1.3, z0, z1, DARK, { los: false });
+    par(-29, -10.8, -41, -40.7); par(-7.2, 7.2, -41, -40.7); par(10.8, 29, -41, -40.7);
+    par(-29, 29, -99.3, -99); par(-29.3, -29, -99.3, -40.7); par(29, 29.3, -99.3, -40.7);
+    for (const [x, z, d, h] of [[-30, -40, 6, 11], [30, -40, 6, 11], [-30, -100, 6, 11], [30, -100, 6, 11], [-5, -40, 4, 9.5], [5, -40, 4, 9.5]]) {
+      add({ shape: 'cylinder', p: [x, B + h / 2, z], size: [d, h, d], color: DARK, solid: true });
+      add({ shape: 'cone', p: [x, B + h + 1.6, z], size: [d + 0.6, 3.2, d + 0.6], color: '#7a2f2f' });
+      boxes.push([x - d / 2, B, z - d / 2, x + d / 2, B + h, z + d / 2]);
+    }
+    // ramps up to the south wall walk, just inside the gate (left and right)
+    add({ shape: 'box', p: [-17, B + 3.35, -42.6], size: [17.6, 0.3, 2.6], rot: [0, 0, 0.413], color: WOOD, solid: true });
+    add({ shape: 'box', p: [17, B + 3.35, -42.6], size: [17.6, 0.3, 2.6], rot: [0, 0, -0.413], color: WOOD, solid: true });
+
+    // --- the maze: random depth-first carve from the gate cell, plus a few extra openings for loops
+    open = new Set();
+    const seen = new Set([cellIdx(5, N - 1)]);
+    const stack = [[5, N - 1]];
+    while (stack.length) {
+      const [c, r] = stack[stack.length - 1];
+      const nb = DIRS.map(([dc, dr]) => [c + dc, r + dr]).filter(([c2, r2]) => isMazeCell(c2, r2) && !seen.has(cellIdx(c2, r2)));
+      if (!nb.length) { stack.pop(); continue; }
+      const [c2, r2] = nb[Math.floor(R() * nb.length)];
+      open.add(edgeKey(c, r, c2, r2));
+      seen.add(cellIdx(c2, r2));
+      stack.push([c2, r2]);
+    }
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+      if (!isMazeCell(c, r)) continue;
+      for (const [dc, dr] of [[1, 0], [0, 1]]) if (isMazeCell(c + dc, r + dr) && R() < 0.12) open.add(edgeKey(c, r, c + dc, r + dr));
+    }
+    for (const c of [0, 1, 2, 7, 8, 9]) open.add(edgeKey(c, N - 1, c + 1, N - 1));   // corridors under the wall ramps
+    open.add(edgeKey(5, N - 1, 5, N - 2));                                            // never a dead end right at the gate
+
+    const closed = (c1, r1, c2, r2) => isMazeCell(c1, r1) && isMazeCell(c2, r2) && !open.has(edgeKey(c1, r1, c2, r2));
+    const T = 0.3;
+    for (let c = 0; c < N - 1; c++) {                     // vertical wall lines
+      const x = X0 + (c + 1) * CS;
+      let start = -1;
+      for (let r = 0; r <= N; r++) {
+        const on = r < N && closed(c, r, c + 1, r);
+        if (on && start < 0) start = r;
+        if (!on && start >= 0) { boxAt(x - T, x + T, B, MH, Z0 + start * CS - T, Z0 + r * CS + T, MAZE); start = -1; }
+      }
+    }
+    for (let r = 0; r < N - 1; r++) {                     // horizontal wall lines
+      const z = Z0 + (r + 1) * CS;
+      let start = -1;
+      for (let c = 0; c <= N; c++) {
+        const on = c < N && closed(c, r, c, r + 1);
+        if (on && start < 0) start = c;
+        if (!on && start >= 0) { boxAt(X0 + start * CS - T, X0 + c * CS + T, B, MH, z - T, z + T, MAZE); start = -1; }
+      }
+    }
+    // a few torches on maze corners
+    for (let i = 0; i < 10; i++) {
+      const c = 1 + Math.floor(R() * (N - 2)), r = 5 + Math.floor(R() * 5);
+      add({ shape: 'sphere', p: [X0 + c * CS, MH + 0.35, Z0 + r * CS], size: 0.3, color: '#ffb84d', glow: true });
+    }
+
+    // --- the keep / throne room (sealed by a door until the quota is met)
+    boxAt(-KX - 0.6, KX + 0.6, B, KH, -99, -97.8, STONE);                  // inner north wall (taller than the wall walk)
+    boxAt(-KX - 0.6, -KX + 0.6, B, KH, -99, KZ + 0.6, STONE);
+    boxAt(KX - 0.6, KX + 0.6, B, KH, -99, KZ + 0.6, STONE);
+    boxAt(-KX - 0.6, -2.4, B, KH, KZ - 0.6, KZ + 0.6, STONE);
+    boxAt(2.4, KX + 0.6, B, KH, KZ - 0.6, KZ + 0.6, STONE);
+    boxAt(-2.4, 2.4, B + 4.2, KH, KZ - 0.6, KZ + 0.6, DARK);
+    for (const x of [-KX, KX]) for (const z of [-98.4, KZ]) {
+      add({ shape: 'cylinder', p: [x, B + 5.5, z], size: [2.6, 11, 2.6], color: DARK, solid: true });
+      add({ shape: 'cone', p: [x, B + 12.3, z], size: [3, 2.6, 3], color: '#7a2f2f' });
+    }
+    add({ shape: 'box', p: [0, B + 2.1, KZ], size: [4.8, 4.2, 0.5], color: '#4a3018', solid: true, smooth: true }, 'cdoor');
+    add({ shape: 'text', p: [0, B + 5.2, KZ + 0.9], size: 0.7, text: '🔒 Sealed', color: '#ffd36b' }, 'cdoorsign');
+    add({ shape: 'box', p: [0, B + 0.02, -84], size: [3, 0.04, 22], color: '#8e1f2a' });   // carpet
+    boxAt(-5, 5, B, B + 0.5, -97.8, -93, '#6e6a60', { los: false });                       // dais
+    boxAt(-1.3, 1.3, B + 0.5, B + 1.1, -97.2, -95.6, '#c9a227', { los: false });            // throne seat
+    boxAt(-1.3, 1.3, B + 1.1, B + 4.2, -97.8, -97.2, '#c9a227', { los: false });            // throne back
+    for (const z of [-78, -85, -92]) for (const x of [-9, 9]) add({ shape: 'cylinder', p: [x, B + 4.5, z], size: [1.3, 9, 1.3], color: '#a7a092', solid: true });
+    for (const [x, z] of [[-KX + 0.7, -80], [KX - 0.7, -80], [-KX + 0.7, -90], [KX - 0.7, -90]]) {
+      add({ shape: 'box', p: [x, B + 5, z], size: [0.1, 3.5, 1.6], color: '#8e1f2a' });
+      add({ shape: 'sphere', p: [x > 0 ? x - 0.4 : x + 0.4, B + 3, z + 2.5], size: 0.35, color: '#ffb84d', glow: true });
+    }
+
+    // --- field cover (rocks) and the camp
+    for (let i = 0; i < 14; i++) {
+      const x = (R() * 2 - 1) * 45, z = -28 + R() * 50;
+      if (Math.abs(x) < 6 && z > 14) continue;
+      const w = 1.5 + R() * 2.5, h = 1.2 + R() * 1.4, d = 0.8 + R() * 1.2, ry = R() * Math.PI;
+      add({ shape: 'box', p: [x, B + h / 2, z], size: [w, h, d], r: ry, color: '#7c776c', solid: true });
+      const hx = Math.abs(Math.cos(ry)) * w / 2 + Math.abs(Math.sin(ry)) * d / 2, hz = Math.abs(Math.sin(ry)) * w / 2 + Math.abs(Math.cos(ry)) * d / 2;
+      boxes.push([x - hx, B, z - hz, x + hx, B + h, z + hz]);
+    }
+    for (const [x, z, c] of [[-8, 40, '#b5562b'], [8, 41, '#2b6cb5'], [0, 43, '#5b2bb5']]) add({ shape: 'cone', p: [x, B + 1.3, z], size: [3.6, 2.6, 3.6], color: c, solid: true });
+    add({ shape: 'sphere', p: [0, B + 0.4, 35], size: 0.8, color: '#ff8a2b', glow: true, label: 'Camp (safe)' });
+    add({ shape: 'text', p: [0, B + 6, 30], size: 1.2, text: '🏰 Castle Wars', color: '#ffd36b' });
+
+    // --- enemy positions for this castle
+    const homes = [];
+    for (let i = 0; i < COUNTS.field; i++) homes.push({ type: 'W', zone: 'field', x: (R() * 2 - 1) * 40, z: -26 + R() * 40 });
+    const cells = [];
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isMazeCell(c, r) && !(c === 5 && r >= N - 2)) cells.push([c, r]);
+    for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+    for (let i = 0; i < COUNTS.court; i++) { const [cx, cz] = cellCenter(...cells[i]); homes.push({ type: 'W', zone: 'court', x: cx + (R() - 0.5) * 2, z: cz + (R() - 0.5) * 2 }); }
+    const spots = [];
+    for (const x of [-26, -21, -15, -10, 10, 15, 21, 26]) spots.push([x, -40]);
+    for (const z of [-50, -60, -70, -80, -90]) { spots.push([-30, z]); spots.push([30, z]); }
+    for (const x of [-24, -12, 12, 24]) spots.push([x, -100]);
+    for (let i = spots.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [spots[i], spots[j]] = [spots[j], spots[i]]; }
+    const southFirst = spots.filter((s) => s[1] === -40).slice(0, 4);
+    const rest = spots.filter((s) => !southFirst.includes(s)).slice(0, COUNTS.archers - southFirst.length);
+    for (const [x, z] of [...southFirst, ...rest]) homes.push({ type: 'A', zone: 'wall', x, z });
+    const kSpots = [[-6, -77], [6, -77], [-12, -86], [12, -86], [-4, -91], [4, -91], [-13, -95], [13, -95], [0, -81]];
+    for (let i = kSpots.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [kSpots[i], kSpots[j]] = [kSpots[j], kSpots[i]]; }
+    for (let i = 0; i < COUNTS.knights; i++) homes.push({ type: 'K', zone: 'keep', x: kSpots[i][0], z: kSpots[i][1] });
+    homes.push({ type: 'B', zone: 'keep', x: 0, z: -95 });
+    return { ops, homes };
+  }
+
+  // Line of sight / arrow impact against the castle's boxes.
+  function rayBoxes(ox, oy, oz, dx, dy, dz, tMax) {
+    let best = tMax;
+    for (const b of boxes) {
+      let t0 = 0.0001, t1 = best;
+      const o = [ox, oy, oz], d = [dx, dy, dz];
+      let hit = true;
+      for (let k = 0; k < 3; k++) {
+        if (Math.abs(d[k]) < 1e-9) { if (o[k] < b[k] || o[k] > b[k + 3]) { hit = false; break; } continue; }
+        let a = (b[k] - o[k]) / d[k], c = (b[k + 3] - o[k]) / d[k];
+        if (a > c) { const s = a; a = c; c = s; }
+        if (a > t0) t0 = a;
+        if (c < t1) t1 = c;
+        if (t0 > t1) { hit = false; break; }
+      }
+      if (hit && t0 < best) best = t0;
+    }
+    return best;
+  }
+  const blocked = (ax, ay, az, bx, by, bz) => rayBoxes(ax, ay, az, bx - ax, by - ay, bz - az, 1) < 0.98;
+
+  // ---------------------------------------------------------------------------
+  // Enemy roster (fixed size; positions come from the round's castle)
   // ---------------------------------------------------------------------------
   const enemies = [];
-  function mk(type, zone, x, z, y) {
-    const t = TYPES[type];
-    enemies.push({ i: enemies.length, type, zone, home: [x, z], x, z, y: y ?? heightAt(x, z, type), hp: t.hp, max: t.hp, yaw: 0, pose: 0,
-      st: 'idle', t: 0, cd: R() * 2, tgt: null, deadAt: 0, rendered: null });
-  }
+  for (let i = 0; i < COUNTS.field + COUNTS.court + COUNTS.archers + COUNTS.knights + 1; i++) enemies.push({ i, rendered: null });
+  const KING = enemies.length - 1;
   function heightAt(x, z, type) {
     if (type === 'A') return WH;
-    if (x > -5 && x < 5 && z > -95 && z < -89) return B + 0.5;
+    if (x > -5 && x < 5 && z > -97.8 && z < -93) return B + 0.5;
     return B;
   }
-  for (let i = 0; i < 16; i++) mk('W', 'field', (R() * 2 - 1) * 40, -26 + R() * 40);
-  for (let i = 0; i < 14; i++) {
-    let x, z;
-    do { x = (R() * 2 - 1) * 26; z = -44 - R() * 52; } while (x > -16 && x < 16 && z < -68);
-    mk('W', 'court', x, z);
+  function placeEnemies(homes) {
+    homes.forEach((h, i) => {
+      const e = enemies[i], t = TYPES[h.type];
+      Object.assign(e, { type: h.type, zone: h.zone, home: [h.x, h.z], x: h.x, z: h.z, px: h.x, pz: h.z, y: heightAt(h.x, h.z, h.type), hp: t.hp, max: t.hp,
+        yaw: h.zone === 'wall' ? yawTo(-h.x * 0.2, 30) : 0, pose: 0, st: 'idle', t: 0, cd: Math.random() * 2, tgt: null, deadAt: 0, homeDist: null });
+      if (h.zone === 'wall') e.yaw = h.z === -40 ? 0 : (h.z === -100 ? Math.PI : (h.x < 0 ? -Math.PI / 2 : Math.PI / 2));
+    });
   }
-  for (const x of [-27, -21, -14, -8, 8, 14, 21, 27]) mk('A', 'wall', x, -40);
-  for (const [x, z] of [[-30, -55], [-30, -78], [30, -55], [30, -78]]) mk('A', 'wall', x, z);
-  for (const [x, z] of [[-6, -76], [6, -76], [-8, -84], [8, -84], [-4, -90.5], [4, -90.5]]) mk('K', 'keep', x, z);
-  mk('B', 'keep', 0, -92);
-  const KING = enemies.length - 1;
 
   // ---------------------------------------------------------------------------
   // Local state
   // ---------------------------------------------------------------------------
   const me = { hp: P.hp, st: P.stamina, potions: P.potions, lives: P.lives, out: false, dead: false, kills: 0,
                blocking: false, dodgeT: -1, lastAct: 0, atkReady: 0, dodgeReady: 0, drinkUntil: 0, staggerUntil: 0,
-               pos: [0, 0, 0], r: 0, arrived: false };
+               pos: [0, 0, 0], r: 0, arrived: false, sawKeep: false };
   const keys = {};
   let round = game.state.round || { phase: 'lobby', id: 0 };
   let myRoundId = 0;
   let now = performance.now() / 1000;
-  let built = false;
+  let enemiesBuilt = false;
+  let doorsOpen = false;
   let feedback = { text: '', until: 0 };
   let big = { text: '', color: '', until: 0 };
-  let players = {};        // id -> {p, r, vel}
-  const arrows = new Map(); // id -> {o, v, t0, rendered}
-  const swings = new Map(); // playerId -> start time
-  const blockers = new Map(); // playerId -> bool
+  const players = {};        // id -> {p, r, vel}
+  const arrows = new Map();  // id -> {o, v, t0, tEnd, last, stuck}
   let lastStatusSent = 0, statusDirty = true;
   let arrowSeq = 0;
 
-  const dom = (id) => document.getElementById(id);
-  const inRect = (x, z, r, pad = 0) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad;
-  const angDiff = (a, b) => { let d = a - b; return Math.atan2(Math.sin(d), Math.cos(d)); };
-  const yawTo = (dx, dz) => Math.atan2(-dx, -dz);
   const plState = (id) => game.state['pl:' + id] || null;
   const isParticipant = (id) => game.players.some((p) => p.id === id);
   const nameOf = (id) => (game.players.find((p) => p.id === id) || {}).name || 'Someone';
   const playing = () => round.phase === 'playing';
-
+  const slainWA = () => enemies.filter((e) => (e.type === 'W' || e.type === 'A') && e.hp <= 0).length;
   function say(text, secs = 1.2) { feedback = { text, until: now + secs }; }
   function shout(text, color, secs = 2.5) { big = { text, color, until: now + secs }; }
 
   // ---------------------------------------------------------------------------
-  // Building / clearing the arena
+  // Building the arena for a round
   // ---------------------------------------------------------------------------
-  function buildArena() {
-    if (built) return;
-    built = true;
-    for (let i = 0; i < castleOps.length; i += 150) W.batch(castleOps.slice(i, i + 150));
-    const ops = [];
-    for (const e of enemies) {
-      const t = TYPES[e.type];
-      ops.push({ op: 'add', id: 'e' + e.i, props: { shape: 'humanoid', p: [e.x, e.y, e.z], r: e.yaw, size: t.size, color: t.color, gear: t.gear,
-        smooth: true, pose: e.hp > 0 ? 'idle' : 'dead', visible: e.hp > 0, label: e.type === 'B' ? '👑 The King' : '' } });
-      e.rendered = { x: e.x, z: e.z, y: e.y, yaw: e.yaw, pose: e.pose, hp: e.hp, flash: 0, visible: e.hp > 0 };
+  function buildCastle(seed) {
+    if (builtSeed === seed) return;
+    if (castleIds.length) { const rm = castleIds.map((id) => ({ op: 'remove', id })); for (let i = 0; i < rm.length; i += 300) W.batch(rm.slice(i, i + 300)); }
+    const { ops, homes } = generate(seed);
+    castleOps = ops; castleIds = ops.map((o) => o.id);
+    for (let i = 0; i < ops.length; i += 150) W.batch(ops.slice(i, i + 150));
+    placeEnemies(homes);
+    builtSeed = seed;
+    doorsOpen = false;
+    if (!enemiesBuilt) {
+      enemiesBuilt = true;
+      const eops = [];
+      for (const e of enemies) {
+        const t = TYPES[e.type];
+        eops.push({ op: 'add', id: 'e' + e.i, props: { shape: 'humanoid', p: [e.x, e.y, e.z], r: e.yaw, size: t.size, color: t.color, gear: t.gear,
+          smooth: true, pose: 'idle', label: e.type === 'B' ? '👑 The King' : '' } });
+        e.rendered = { x: e.x, z: e.z, y: e.y, yaw: e.yaw, pose: 0, hp: e.hp, flash: 0, visible: true };
+      }
+      W.batch(eops);
     }
-    W.batch(ops);
-    syncGear();
+    for (const e of enemies) renderEnemy(e, true);
+    flush();
+  }
+  function setDoors(openNow, announce) {
+    if (openNow === doorsOpen || builtSeed == null) return;
+    doorsOpen = openNow;
+    W.update('cdoor', { p: [0, B + (openNow ? 7.6 : 2.1), KZ] });
+    W.update('cdoorsign', { text: openNow ? '👑 Throne room' : '🔒 Sealed' });
+    if (openNow && announce) { shout('THE THRONE ROOM IS OPEN', '#ffd36b', 3.5); say('Find the throne room in the north of the maze!', 3); }
   }
 
-  // Swords and shields carried by every participant (attached to their avatar).
+  // Swords and shields, held in each participant's hands (falls back to floating beside custom avatars).
+  const SWORD = { hand: 'right', handRot: [-0.6, 0, 0], handOffset: [0, -0.28, -0.41], offset: [0.42, 1.05, -0.45], followYaw: true };
+  const GUARD = { hand: 'right', handRot: [-0.6, 0, 0], handOffset: [0, -0.035, -0.05], offset: [0.42, 1.05, 0.05], followYaw: true };
+  const SHIELD_REST = { hand: 'left', handRot: [0, Math.PI / 2, 0], handOffset: [-0.08, 0.15, 0], offset: [-0.48, 1.05, -0.18], followYaw: true };
+  const SHIELD_UP = { hand: 'left', handRot: [Math.PI / 2, 0, 0], handOffset: [0, -0.04, 0], offset: [0, 1.15, -0.6], followYaw: true };
   const geared = new Set();
   function syncGear() {
-    if (!built) return;
+    if (builtSeed == null) return;
     const ids = new Set(game.players.map((p) => p.id));
     for (const id of ids) {
       if (geared.has(id)) continue;
       geared.add(id);
-      W.add('sw:' + id, { shape: 'box', size: [0.08, 0.08, 1.05], color: '#cfd6de', p: [0, 0, 0] });
-      W.attach('sw:' + id, id, 0, { offset: [0.42, 1.05, -0.45], followYaw: true });
-      W.add('sh:' + id, { shape: 'box', size: [0.62, 0.74, 0.08], color: '#7b5a34', p: [0, 0, 0] });
-      W.attach('sh:' + id, id, 0, { offset: [-0.48, 1.05, -0.18], followYaw: true });
+      W.add('sw:' + id, { shape: 'box', size: [0.07, 0.07, 1.0], color: '#d5dce4', p: [0, 0, 0] });
+      W.attach('sw:' + id, id, 0, SWORD);
+      W.add('sg:' + id, { shape: 'box', size: [0.28, 0.05, 0.06], color: '#6b4a2b', p: [0, 0, 0] });
+      W.attach('sg:' + id, id, 0, GUARD);
+      W.add('sh:' + id, { shape: 'box', size: [0.6, 0.72, 0.08], color: '#7b5a34', p: [0, 0, 0] });
+      W.attach('sh:' + id, id, 0, SHIELD_REST);
     }
-    for (const id of [...geared]) if (!ids.has(id)) { geared.delete(id); W.remove('sw:' + id); W.remove('sh:' + id); }
-  }
-  function setSwordPose(id, phase) {        // phase: null = resting, 0..1 = slash progress
-    if (phase == null) { W.attach('sw:' + id, id, 0, { offset: [0.42, 1.05, -0.45], followYaw: true }); W.update('sw:' + id, { r: 0 }); return; }
-    const a = 1.25 - 2.5 * phase;             // sweep from right to left in front of the player
-    W.attach('sw:' + id, id, 0, { offset: [-Math.sin(a) * 0.85, 1.15, -Math.cos(a) * 0.85], followYaw: true });
-    W.update('sw:' + id, { r: a });
+    for (const id of [...geared]) if (!ids.has(id)) { geared.delete(id); for (const k of ['sw:', 'sg:', 'sh:']) W.remove(k + id); }
   }
   function setShieldPose(id, up) {
-    W.attach('sh:' + id, id, 0, { offset: up ? [0, 1.15, -0.6] : [-0.48, 1.05, -0.18], followYaw: true });
+    if (geared.has(id)) W.attach('sh:' + id, id, 0, up ? SHIELD_UP : SHIELD_REST);
+    game.anim(id, 'block', { on: !!up });
   }
 
   // ---------------------------------------------------------------------------
@@ -283,27 +427,29 @@
     dom('start').disabled = !game.isHost;
     dom('waiting').textContent = game.isHost ? `${game.players.length} player(s) ready` : 'Waiting for the host to start…';
     dom('again').disabled = !game.isHost;
-    dom('againWait').textContent = game.isHost ? '' : 'The host can start another round.';
+    dom('againWait').textContent = game.isHost ? 'Every round builds a new castle.' : 'The host can start another round.';
     if (ph === 'won' || ph === 'lost') {
       dom('resultBig').textContent = ph === 'won' ? 'The king is slain!' : 'The castle holds…';
       dom('resultBig').className = 'big ' + (ph === 'won' ? 'win' : 'lose');
       dom('resultText').textContent = round.text || '';
     }
-    game.setPanel(ph === 'playing' ? { visible: false } : { visible: true, width: 470, height: ph === 'lobby' ? 560 : 300, position: 'center' });
+    game.setPanel(ph === 'playing' ? { visible: false } : { visible: true, width: 480, height: ph === 'lobby' ? 620 : 300, position: 'center' });
   }
   function renderHud() {
     if (!playing() || !isParticipant(game.me.id)) { game.hud(null); return; }
     const alive = enemies.filter((e) => e.hp > 0);
     const cnt = (t) => alive.filter((e) => e.type === t).length;
     const king = enemies[KING];
+    const slain = slainWA();
+    const seal = doorsOpen ? '🚪 Throne room OPEN' : `🔒 Throne room: slay ${QUOTA} warriors/archers (${Math.min(slain, QUOTA)}/${QUOTA})`;
     let text = feedback.until > now ? feedback.text
-      : `🧪 ${me.potions}  ·  ♥ ${me.lives} ${me.lives === 1 ? 'life' : 'lives'}  ·  ⚔ ${cnt('W')} warriors · 🏹 ${cnt('A')} archers · 🛡 ${cnt('K')} knights`;
+      : `🧪 ${me.potions} · ♥ ${me.lives} · ${seal} · ⚔ ${cnt('W')} 🏹 ${cnt('A')} 🛡 ${cnt('K')}`;
     if (me.out) text = 'Out of lives: cheer your team on from the camp!';
     game.hud({
       bars: [
         { label: 'Health', value: me.hp, max: P.hp, color: '#e5484d' },
         { label: 'Stamina', value: me.st, max: P.stamina, color: '#46c46b' },
-        ...(king.hp < king.max || inRect(me.pos[0], me.pos[2], KEEP, 2) ? [{ label: '👑 King', value: king.hp, max: king.max, color: '#c9a227' }] : []),
+        ...(doorsOpen && (king.hp < king.max || inRect(me.pos[0], me.pos[2], KEEP, 2)) ? [{ label: '👑 King', value: king.hp, max: king.max, color: '#c9a227' }] : []),
       ],
       text,
       big: big.until > now ? big.text : '',
@@ -317,12 +463,11 @@
       const s = plState(p.id) || { hp: P.hp, l: P.lives, k: 0 };
       return { name: p.name + (p.id === game.me.id ? ' (you)' : ''), score: s.out ? `💀 out · ⚔${s.k || 0}` : `❤${Math.max(0, Math.round(s.hp))} ×${s.l} ⚔${s.k || 0}` };
     });
+    rows.push({ name: doorsOpen ? '🚪 Throne room' : '🔒 Throne room', score: doorsOpen ? 'open' : `${Math.min(slainWA(), QUOTA)}/${QUOTA}` });
     rows.push({ name: '👑 King', score: enemies[KING].hp > 0 ? `${Math.round(enemies[KING].hp)} HP` : 'slain' });
-    rows.push({ name: 'Enemies left', score: enemies.filter((e) => e.hp > 0).length });
     const key = JSON.stringify(rows);
     if (key !== lastBoard) { lastBoard = key; game.scoreboard(rows); }
   }
-
   function sendStatus(force) {
     if (!statusDirty && !force) return;
     if (!force && now - lastStatusSent < 0.25) return;
@@ -333,16 +478,14 @@
   // ---------------------------------------------------------------------------
   // Round flow
   // ---------------------------------------------------------------------------
-  function resetEnemies() {
-    for (const e of enemies) { const t = TYPES[e.type]; Object.assign(e, { x: e.home[0], z: e.home[1], y: heightAt(e.home[0], e.home[1], e.type), hp: t.hp, yaw: 0, pose: 0, st: 'idle', t: 0, cd: Math.random() * 2, tgt: null, deadAt: 0 }); }
-  }
   function enterRound() {
     myRoundId = round.id;
-    Object.assign(me, { hp: P.hp, st: P.stamina, potions: P.potions, lives: P.lives, out: false, dead: false, kills: 0, blocking: false, dodgeT: -1, drinkUntil: 0, staggerUntil: 0 });
-    resetEnemies();
-    for (const e of enemies) renderEnemy(e, true);
+    Object.assign(me, { hp: P.hp, st: P.stamina, potions: P.potions, lives: P.lives, out: false, dead: false, kills: 0, blocking: false, dodgeT: -1, drinkUntil: 0, staggerUntil: 0, sawKeep: false });
     clearArrows();
-    buildArena();
+    builtSeed = null;
+    buildCastle(round.seed || round.id);
+    syncGear();
+    setShieldPose(game.me.id, false);
     game.setTickRate(30);
     game.setMove({ speed: 1, frozen: false, jump: true });
     me.arrived = false;
@@ -352,7 +495,7 @@
   }
   function hostStart() {
     if (!game.isHost) return;
-    game.setState('round', { phase: 'playing', id: Date.now(), start: Date.now() });
+    game.setState('round', { phase: 'playing', id: Date.now(), start: Date.now(), seed: 1 + Math.floor(Math.random() * 2e9) });
   }
   dom('start').onclick = hostStart;
   dom('again').onclick = hostStart;
@@ -367,12 +510,12 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Enemies: rendering (all clients) and AI (host only)
+  // Enemies: rendering (all clients)
   // ---------------------------------------------------------------------------
   const pendingOps = [];
   function renderEnemy(e, force) {
     const r = e.rendered;
-    if (!r) return;
+    if (!r || !e.type) return;
     const props = {};
     const alive = e.hp > 0;
     if (force || Math.abs(r.x - e.x) > 0.03 || Math.abs(r.z - e.z) > 0.03 || Math.abs(r.y - e.y) > 0.03) { props.p = [e.x, e.y, e.z]; r.x = e.x; r.z = e.z; r.y = e.y; }
@@ -388,6 +531,9 @@
     if (Object.keys(props).length) pendingOps.push({ op: 'update', id: 'e' + e.i, props });
   }
 
+  // ---------------------------------------------------------------------------
+  // Enemy AI (host only)
+  // ---------------------------------------------------------------------------
   function validTargets() {
     const out = [];
     for (const p of game.players) {
@@ -397,121 +543,211 @@
       if (s && (s.out || s.dead || s.hp <= 0)) continue;
       const [x, y, z] = pl.p;
       if (y < B - 3 || z > CAMP_Z) continue;
-      out.push({ id: p.id, x, y, z, vel: pl.vel || [0, 0, 0] });
+      const cell = cellOf(x, z);
+      out.push({ id: p.id, x, y, z, vel: pl.vel || [0, 0, 0], cell: cell && isMazeCell(cell[0], cell[1]) && y < B + 3 && inRect(x, z, ISLAND) ? cell : null });
     }
     return out;
   }
-  function zoneAllows(e, t) {
-    if (e.zone === 'field') return t.z > -34 && t.z < CAMP_Z && t.y < B + 3;
-    if (e.zone === 'court') return inRect(t.x, t.z, ISLAND, 0.5) && t.y < B + 3 && !inRect(t.x, t.z, KEEP, 0.5);
-    if (e.zone === 'keep') return inRect(t.x, t.z, KEEP, 1.5);
-    return false;
+  function bfs(c0, r0) {
+    const dist = new Int16Array(N * N).fill(-1);
+    dist[cellIdx(c0, r0)] = 0;
+    const q = [[c0, r0]];
+    for (let h = 0; h < q.length; h++) {
+      const [c, r] = q[h], d = dist[cellIdx(c, r)];
+      for (const [dc, dr] of DIRS) {
+        const c2 = c + dc, r2 = r + dr;
+        if (!isMazeCell(c2, r2) || dist[cellIdx(c2, r2)] >= 0 || !open.has(edgeKey(c, r, c2, r2))) continue;
+        dist[cellIdx(c2, r2)] = d + 1;
+        q.push([c2, r2]);
+      }
+    }
+    return dist;
+  }
+  // Next point to walk toward when following a BFS distance map through the maze.
+  function waypoint(e, cell, dist) {
+    const [c, r] = cell, d = dist[cellIdx(c, r)];
+    for (const [dc, dr] of DIRS) {
+      const c2 = c + dc, r2 = r + dr;
+      if (!isMazeCell(c2, r2) || dist[cellIdx(c2, r2)] !== d - 1 || !open.has(edgeKey(c, r, c2, r2))) continue;
+      const a = cellCenter(c, r), b = cellCenter(c2, r2);
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      return Math.hypot(e.x - mx, e.z - mz) > 0.9 ? [mx, mz] : b;
+    }
+    return cellCenter(c, r);
+  }
+  function keepInMaze(e) {
+    const pc = cellOf(e.px, e.pz);
+    let nc = cellOf(e.x, e.z);
+    const bad = !nc || !isMazeCell(nc[0], nc[1]) ||
+      (pc && (pc[0] !== nc[0] || pc[1] !== nc[1]) && (Math.abs(pc[0] - nc[0]) + Math.abs(pc[1] - nc[1]) !== 1 || !open.has(edgeKey(pc[0], pc[1], nc[0], nc[1]))));
+    if (bad) { e.x = e.px; e.z = e.pz; nc = cellOf(e.x, e.z); }
+    if (!nc) return;
+    const [c, r] = nc, M = 0.75;
+    const x0 = X0 + c * CS, x1 = x0 + CS, z0 = Z0 + r * CS, z1 = z0 + CS;
+    const shut = (c2, r2) => !isMazeCell(c2, r2) || !open.has(edgeKey(c, r, c2, r2));
+    if (shut(c - 1, r)) e.x = Math.max(e.x, x0 + M);
+    if (shut(c + 1, r)) e.x = Math.min(e.x, x1 - M);
+    if (shut(c, r - 1)) e.z = Math.max(e.z, z0 + M);
+    if (shut(c, r + 1)) e.z = Math.min(e.z, z1 - M);
   }
   function clampZone(e) {
     if (e.zone === 'field') { e.x = Math.max(-55, Math.min(55, e.x)); e.z = Math.max(-31, Math.min(CAMP_Z - 2, e.z)); }
-    else if (e.zone === 'court') {
-      e.x = Math.max(-28.2, Math.min(28.2, e.x)); e.z = Math.max(-98.2, Math.min(-41.8, e.z));
-      if (e.x > -14.8 && e.x < 14.8 && e.z > -98.8 && e.z < -69.2) {     // keep the courtyard troops out of the keep walls
-        const dS = -69.2 - e.z, dW = e.x + 14.8, dE = 14.8 - e.x;
-        if (dS <= dW && dS <= dE) e.z = -69.2; else if (dW < dE) e.x = -14.8; else e.x = 14.8;
-      }
-    } else if (e.zone === 'keep') { e.x = Math.max(-11.8, Math.min(11.8, e.x)); e.z = Math.max(-95.8, Math.min(-72.2, e.z)); }
+    else if (e.zone === 'court') keepInMaze(e);
+    else if (e.zone === 'keep') { e.x = Math.max(KEEP.x0 + 0.5, Math.min(KEEP.x1 - 0.5, e.x)); e.z = Math.max(-97.3, Math.min(KEEP.z1 - 0.5, e.z)); }
     e.y = heightAt(e.x, e.z, e.type);
   }
 
   let aiAcc = 0, sendAcc = 0;
   function hostAI(dt) {
     const targets = validTargets();
+    const distCache = new Map();
+    const distFor = (t) => { if (!distCache.has(t.id)) distCache.set(t.id, bfs(t.cell[0], t.cell[1])); return distCache.get(t.id); };
     const king = enemies[KING];
-    const enraged = king.hp > 0 && king.hp < king.max * 0.5;
+    const enraged = king.hp > 0 && king.hp < king.max * 0.35;
+    const inKeep = targets.filter((t) => inRect(t.x, t.z, KEEP, 0.3) && t.y < B + 3);
     for (const e of enemies) {
-      if (e.hp <= 0) continue;
+      e.px = e.x; e.pz = e.z;
+      if (e.hp <= 0 || !e.type) continue;
       const T = TYPES[e.type];
       e.cd -= dt;
-      if (e.type === 'A') {
-        let best = null, bd = T.range;
-        for (const t of targets) {
-          if (inRect(t.x, t.z, KEEP, 0.5)) continue;               // the keep's walls shelter you
-          const d = Math.hypot(t.x - e.x, t.z - e.z);
-          if (d < bd) { bd = d; best = t; }
-        }
-        e.pose = best ? 4 : 0;
-        if (best) {
-          e.yaw = yawTo(best.x - e.x, best.z - e.z);
-          if (e.cd <= 0) { fireArrow(e, best); e.cd = 2.3 + Math.random() * 1.8; }
-        }
-        continue;
-      }
-      const speed = T.speed * (e.type === 'B' && enraged ? 1.35 : 1);
+      if (e.type === 'A') { archerAI(e, T, targets); continue; }
+      const speed = T.speed * (e.type === 'B' && enraged ? 1.4 : 1);
       const windup = T.windup * (e.type === 'B' && enraged ? 0.7 : 1);
       if (e.st === 'windup') {
         e.t -= dt;
         const tg = targets.find((t) => t.id === e.tgt);
-        if (tg) e.yaw += angDiff(yawTo(tg.x - e.x, tg.z - e.z), e.yaw) * Math.min(1, dt * 3); // slow tracking: dodge sideways!
+        if (tg) e.yaw += angDiff(yawTo(tg.x - e.x, tg.z - e.z), e.yaw) * Math.min(1, dt * 3);   // slow tracking: dodge sideways!
         if (e.t <= 0) {
-          game.send({ k: 'st', i: e.i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), y: +e.y.toFixed(2), ry: +e.yaw.toFixed(3), rg: T.range, d: T.dmg });
-          handleStrike({ i: e.i, x: e.x, z: e.z, y: e.y, ry: e.yaw, rg: T.range, d: T.dmg });
+          const m = { k: 'st', i: e.i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), y: +e.y.toFixed(2), ry: +e.yaw.toFixed(3), rg: T.range, d: T.dmg };
+          game.send(m); handleStrike(m);
           e.st = 'recover'; e.t = 0.45; e.pose = 3;
         }
         continue;
       }
       if (e.st === 'recover') { e.t -= dt; if (e.t <= 0) { e.st = 'idle'; e.cd = T.cd; e.pose = 0; } continue; }
-      // pick a target
-      let best = null, bd = T.aggro;
-      for (const t of targets) {
-        if (!zoneAllows(e, t)) continue;
-        const d = Math.hypot(t.x - e.x, t.z - e.z);
-        if (d < bd) { bd = d; best = t; }
-      }
-      let gx = e.home[0], gz = e.home[1];
-      if (best) {
-        e.tgt = best.id; gx = best.x; gz = best.z;
-        if (bd <= T.range * 0.9 && e.cd <= 0 && Math.abs(best.y - e.y) < 2) {
-          e.st = 'windup'; e.t = windup; e.pose = 2; e.yaw = yawTo(best.x - e.x, best.z - e.z);
-          continue;
+
+      // choose a target and a point to walk to
+      let best = null, bd = Infinity, goal = null;
+      if (e.zone === 'field') {
+        for (const t of targets) {
+          if (!(t.z > -34 && t.z < CAMP_Z && t.y < B + 3)) continue;
+          const d = Math.hypot(t.x - e.x, t.z - e.z);
+          if (d < T.aggro && d < bd) { bd = d; best = t; }
         }
-      } else e.tgt = null;
-      const dx = gx - e.x, dz = gz - e.z, d = Math.hypot(dx, dz);
-      const stopAt = best ? T.range * 0.75 : 0.3;
+        goal = best ? [best.x, best.z] : e.home;
+      } else if (e.zone === 'court') {
+        const ec = cellOf(e.x, e.z);
+        let score = Infinity;
+        if (ec) for (const t of targets) {
+          if (!t.cell) continue;
+          const steps = distFor(t)[cellIdx(ec[0], ec[1])];
+          if (steps < 0 || steps > 4) continue;
+          const d = Math.hypot(t.x - e.x, t.z - e.z);
+          if (steps * CS + d < score) { score = steps * CS + d; best = t; bd = d; }
+        }
+        if (best) {
+          const same = ec[0] === best.cell[0] && ec[1] === best.cell[1];
+          goal = same || (bd < 3 && !blocked(e.x, B + 1, e.z, best.x, B + 1, best.z)) ? [best.x, best.z] : waypoint(e, ec, distFor(best));
+        } else if (ec) {
+          const hc = cellOf(e.home[0], e.home[1]);
+          if (hc && (hc[0] !== ec[0] || hc[1] !== ec[1])) { e.homeDist = e.homeDist || bfs(hc[0], hc[1]); goal = waypoint(e, ec, e.homeDist); }
+          else goal = e.home;
+        } else goal = e.home;
+      } else {                                         // keep: knights and the king
+        for (const t of inKeep) {
+          const d = Math.hypot(t.x - e.x, t.z - e.z);
+          if (d < bd) { bd = d; best = t; }
+        }
+        goal = best ? [best.x, best.z] : e.home;
+        if (e.type === 'B' && best && !enraged && bd > T.range * 0.9) goal = fleePoint(e, inKeep);
+      }
+      e.tgt = best ? best.id : null;
+      if (best && bd <= T.range * 0.9 && e.cd <= 0 && Math.abs(best.y - e.y) < 2 && !blocked(e.x, B + 1, e.z, best.x, B + 1, best.z)) {
+        e.st = 'windup'; e.t = windup; e.pose = 2; e.yaw = yawTo(best.x - e.x, best.z - e.z);
+        continue;
+      }
+      const fleeing = e.type === 'B' && best && goal !== null && !(goal[0] === best.x && goal[1] === best.z);
+      const dx = goal[0] - e.x, dz = goal[1] - e.z, d = Math.hypot(dx, dz);
+      const stopAt = best && !fleeing && goal[0] === best.x && goal[1] === best.z ? T.range * 0.75 : 0.3;
       if (d > stopAt) {
-        const step = Math.min(d - stopAt, speed * dt);
+        const step = Math.min(d - stopAt, speed * (fleeing ? 1.1 : 1) * dt);
         e.x += dx / d * step; e.z += dz / d * step;
         e.yaw = yawTo(dx, dz);
         e.pose = e.type === 'K' && best ? 6 : 1;
-      } else { e.pose = e.type === 'K' && best ? 6 : 0; if (best) e.yaw = yawTo(dx, dz); }
+      } else {
+        e.pose = e.type === 'K' && best ? 6 : 0;
+        if (best) e.yaw = yawTo(best.x - e.x, best.z - e.z);
+      }
     }
     // keep the swarm from stacking into one blob
     for (let a = 0; a < enemies.length; a++) {
       const A = enemies[a];
-      if (A.hp <= 0 || A.type === 'A') continue;
+      if (A.hp <= 0 || A.type === 'A' || !A.type) continue;
       for (let b = a + 1; b < enemies.length; b++) {
         const Bn = enemies[b];
         if (Bn.hp <= 0 || Bn.type === 'A' || Bn.zone !== A.zone) continue;
-        const dx = Bn.x - A.x, dz = Bn.z - A.z, d = Math.hypot(dx, dz), min = A.type === 'B' || Bn.type === 'B' ? 1.6 : 1.0;
+        const dx = Bn.x - A.x, dz = Bn.z - A.z, d = Math.hypot(dx, dz), min = A.type === 'B' || Bn.type === 'B' ? 1.7 : 1.0;
         if (d > 0.001 && d < min) { const push = (min - d) / 2; A.x -= dx / d * push; A.z -= dz / d * push; Bn.x += dx / d * push; Bn.z += dz / d * push; }
       }
     }
-    for (const e of enemies) if (e.hp > 0 && e.type !== 'A') clampZone(e);
+    for (const e of enemies) if (e.hp > 0 && e.type && e.type !== 'A') clampZone(e);
+    // the throne room opens once enough warriors and archers have fallen
+    if (!doorsOpen && slainWA() >= QUOTA) { setDoors(true, true); game.send({ k: 'door' }); }
     // defeat: every participant is out of lives
     const sts = game.players.map((p) => plState(p.id));
     if (game.players.length && sts.every((s) => s && s.out)) endRound('lost', 'Every attacker has fallen. The king laughs from his throne.');
   }
+  // The king runs from the nearest attackers, preferring spots behind his knights.
+  function fleePoint(e, threats) {
+    let best = null, bestScore = -Infinity;
+    for (let k = 0; k < 12; k++) {
+      const a = k / 12 * Math.PI * 2, x = e.x + Math.sin(a) * 3, z = e.z + Math.cos(a) * 3;
+      const cx = Math.max(KEEP.x0 + 0.8, Math.min(KEEP.x1 - 0.8, x)), cz = Math.max(-97.3, Math.min(KEEP.z1 - 0.8, z));
+      let s = Infinity;
+      for (const t of threats) s = Math.min(s, Math.hypot(t.x - cx, t.z - cz));
+      for (const kn of enemies) if (kn.type === 'K' && kn.hp > 0 && Math.hypot(kn.x - cx, kn.z - cz) < 3.5) s += 1.5;
+      if (Math.hypot(cx - x, cz - z) > 0.5) s -= 2;              // pressed against a wall
+      if (s > bestScore) { bestScore = s; best = [cx, cz]; }
+    }
+    return best;
+  }
+  function archerAI(e, T, targets) {
+    let near = null, nd = T.range;
+    for (const t of targets) {
+      if (inRect(t.x, t.z, KEEP, 0.5)) continue;
+      const d = Math.hypot(t.x - e.x, t.z - e.z);
+      if (d < nd) { nd = d; near = t; }
+    }
+    e.pose = near ? 4 : 0;
+    if (near) e.yaw = yawTo(near.x - e.x, near.z - e.z);
+    if (!near || e.cd > 0) return;
+    // shoot the closest target with a clear line of sight (walls, rocks and the keep block arrows)
+    const eye = [e.x, e.y + 1.6, e.z];
+    const vis = targets.filter((t) => !inRect(t.x, t.z, KEEP, 0.5) && Math.hypot(t.x - e.x, t.z - e.z) < T.range && !blocked(eye[0], eye[1], eye[2], t.x, t.y + 1.2, t.z))
+      .sort((a, b) => Math.hypot(a.x - e.x, a.z - e.z) - Math.hypot(b.x - e.x, b.z - e.z));
+    if (!vis.length) { e.cd = 0.35; return; }
+    e.yaw = yawTo(vis[0].x - e.x, vis[0].z - e.z);
+    fireArrow(e, vis[0]);
+    e.cd = 2.3 + Math.random() * 1.8;
+  }
   function broadcastEnemies() {
     const e = enemies.map((n) => [n.i, Math.round(n.x * 100) / 100, Math.round(n.z * 100) / 100, Math.max(0, Math.round(n.hp)), n.pose, Math.round(n.yaw * 100) / 100]);
-    game.send({ k: 'en', e });
+    game.send({ k: 'en', s: builtSeed, e });
   }
-  function onEnemies(list) {
-    for (const [i, x, z, hp, pose, yaw] of list) {
+  function onEnemies(m) {
+    if (m.s !== builtSeed) return;
+    for (const [i, x, z, hp, pose, yaw] of m.e) {
       const e = enemies[i];
-      if (!e) continue;
+      if (!e || !e.type) continue;
       e.x = x; e.z = z; e.hp = hp; e.pose = pose; e.yaw = yaw; e.y = heightAt(x, z, e.type);
     }
+    if (!doorsOpen && slainWA() >= QUOTA) setDoors(true, true);
   }
   function applyHits(hits, fromId) {
     const src = players[fromId];
     for (const [i, dmg] of hits) {
       const e = enemies[i];
-      if (!e || e.hp <= 0 || !(dmg > 0)) continue;
+      if (!e || !e.type || e.hp <= 0 || !(dmg > 0)) continue;
       let d = Math.min(dmg, 60);
       if (src && Math.hypot(src.p[0] - e.x, src.p[2] - e.z) > 6) continue;   // too far away to be real
       if (e.type === 'K' && src && e.st !== 'windup') {
@@ -535,17 +771,16 @@
   function endRound(phase, text) {
     if (!game.isHost || round.phase !== 'playing') return;
     broadcastEnemies();
-    game.setState('round', { phase, id: round.id, start: round.start, text });
+    game.setState('round', Object.assign({}, round, { phase, text }));
   }
 
   // ---------------------------------------------------------------------------
-  // Arrows
+  // Arrows: each client works out where an arrow hits a wall and checks it against its own player
   // ---------------------------------------------------------------------------
   function fireArrow(e, t) {
-    const sx = e.x, sy = e.y + 1.5, sz = e.z;
+    const sx = e.x, sy = e.y + 1.6, sz = e.z;
     let tx = t.x, ty = t.y + 1.1, tz = t.z;
-    const dist = Math.hypot(tx - sx, ty - sy, tz - sz);
-    const lead = dist / ARROW_SPEED;
+    const lead = Math.hypot(tx - sx, ty - sy, tz - sz) / ARROW_SPEED;
     tx += t.vel[0] * lead * 0.8; tz += t.vel[2] * lead * 0.8;               // archers lead their target
     tx += (Math.random() - 0.5) * 1.4; tz += (Math.random() - 0.5) * 1.4;
     const dx = tx - sx, dy = ty - sy, dz = tz - sz, l = Math.hypot(dx, dy, dz) || 1;
@@ -553,8 +788,16 @@
     game.send(msg); spawnArrow(msg);
   }
   function spawnArrow(m) {
-    if (arrows.has(m.id) || !built) return;
-    arrows.set(m.id, { o: m.o, v: m.v, t0: now, last: m.o.slice() });
+    if (arrows.has(m.id) || builtSeed == null) return;
+    const [ox, oy, oz] = m.o, [vx, vy, vz] = m.v;
+    let tEnd = rayBoxes(ox, oy, oz, vx, vy, vz, 3);
+    if (vy < 0) {                                         // the ground (or the moat's water)
+      let tg = (B - oy) / vy;
+      const gx = ox + vx * tg, gz = oz + vz * tg;
+      if (inRect(gx, gz, MOAT) && !inRect(gx, gz, { x0: -31, x1: 31, z0: -101, z1: -39 }) && !(Math.abs(gx) < 2.5 && gz > -39.5)) tg = (B - 0.9 - oy) / vy;
+      if (tg > 0 && tg < tEnd) tEnd = tg;
+    }
+    arrows.set(m.id, { o: m.o, v: m.v, t0: now, tEnd, last: m.o.slice(), stuck: false, removeAt: 0 });
     pendingOps.push({ op: 'add', id: 'ar' + m.id, props: { shape: 'cylinder', size: [0.06, 0.9, 0.06], color: '#d8c29a', p: m.o, dir: m.v, vel: m.v } });
   }
   function removeArrow(id) { if (arrows.delete(id)) pendingOps.push({ op: 'remove', id: 'ar' + id }); }
@@ -562,16 +805,15 @@
   function updateArrows() {
     const [px, py, pz] = me.pos;
     for (const [id, a] of arrows) {
-      const t = now - a.t0;
+      if (a.stuck) { if (now > a.removeAt) removeArrow(id); continue; }
+      const t = Math.min(now - a.t0, a.tEnd);
       const cur = [a.o[0] + a.v[0] * t, a.o[1] + a.v[1] * t, a.o[2] + a.v[2] * t];
-      if (t > 3 || cur[1] < B - 4) { removeArrow(id); continue; }
       if (!me.dead && !me.out && isParticipant(game.me.id)) {
         // closest point on this frame's arrow segment to my body centre
         const ax = a.last[0], ay = a.last[1], az = a.last[2];
         const sx = cur[0] - ax, sy = cur[1] - ay, sz = cur[2] - az;
-        const cx = px - ax, cy = py + 0.95 - ay, cz = pz - az;
         const L = sx * sx + sy * sy + sz * sz || 1;
-        const u = Math.max(0, Math.min(1, (cx * sx + cy * sy + cz * sz) / L));
+        const u = Math.max(0, Math.min(1, ((px - ax) * sx + (py + 0.95 - ay) * sy + (pz - az) * sz) / L));
         const qx = ax + sx * u - px, qy = ay + sy * u - (py + 0.95), qz = az + sz * u - pz;
         if (Math.hypot(qx, qz) < 0.5 && Math.abs(qy) < 1.0) {
           const res = takeHit(ARROW_DMG, a.o[0], a.o[2], 'arrow');
@@ -579,6 +821,10 @@
         }
       }
       a.last = cur;
+      if (now - a.t0 >= a.tEnd) {                         // stuck in a wall or the ground for a moment
+        a.stuck = true; a.removeAt = now + (a.tEnd < 2.9 ? 2 : 0);
+        pendingOps.push({ op: 'update', id: 'ar' + id, props: { vel: [0, 0, 0], p: cur } });
+      }
     }
   }
 
@@ -590,23 +836,25 @@
   function attack() {
     if (!canAct() || me.dodgeT >= 0 || now < me.atkReady) return;
     if (me.st < 6) { say('Too tired!'); return; }
+    if (me.blocking) setBlocking(false);
     useStamina(P.atkCost);
     me.atkReady = now + P.atkCd;
     game.send({ k: 'sw', id: game.me.id });
-    swings.set(game.me.id, now);
-    setTimeout(resolveSwing, 120);
+    game.anim(game.me.id, 'slash', { duration: 0.42 });
+    setTimeout(resolveSwing, P.atkHitAt);
   }
   function resolveSwing() {
-    if (me.dead) return;
+    if (me.dead || !playing()) return;
     const [px, py, pz] = me.pos;
     const hits = [];
     let shielded = false;
     for (const e of enemies) {
-      if (e.hp <= 0) continue;
+      if (!e.type || e.hp <= 0) continue;
       const dx = e.x - px, dz = e.z - pz, d = Math.hypot(dx, dz);
       const reach = P.atkRange + (e.type === 'B' ? 0.6 : 0);
       if (d > reach || Math.abs(e.y - py) > 2.2) continue;
       if (d > 0.6 && Math.abs(angDiff(yawTo(dx, dz), me.r)) > P.atkArc) continue;
+      if (blocked(px, py + 1.1, pz, e.x, e.y + 1.1, e.z)) continue;
       hits.push([e.i, P.atkDmg]);
       if (e.type === 'K' && e.pose !== 2) {
         const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
@@ -621,6 +869,7 @@
   function dodge() {
     if (!canAct() || me.dodgeT >= 0 || now < me.dodgeReady) return;
     if (me.st < 8) { say('Too tired to roll!'); return; }
+    if (me.blocking) setBlocking(false);
     useStamina(P.dodgeCost);
     let fx = 0, fz = 0;
     if (keys.KeyW || keys.ArrowUp) fz -= 1;
@@ -629,8 +878,12 @@
     if (keys.KeyD) fx += 1;
     if (!fx && !fz) fz = 1;                       // no direction held: roll backwards
     const r = me.r, c = Math.cos(r), s = Math.sin(r);
-    const wx = fx * c + fz * s, wz = -fx * s + fz * c;   // local (x right, +z back) -> world
+    const l = Math.hypot(fx, fz);
+    const wx = (fx * c + fz * s) / l, wz = (-fx * s + fz * c) / l;   // local (x right, +z back) -> world
     game.dash(wx, wz, P.dodgeDist, P.dodgeTime);
+    const dir = [+wx.toFixed(3), +wz.toFixed(3)];
+    game.anim(game.me.id, 'roll', { dir, duration: P.dodgeTime + 0.08 });
+    game.send({ k: 'rl', d: dir });
     me.dodgeT = 0;
     me.dodgeReady = now + P.dodgeCd;
   }
@@ -650,7 +903,7 @@
     me.blocking = on;
     game.setMove({ speed: on ? 0.45 : 1 });
     setShieldPose(game.me.id, on);
-    game.send({ k: 'bl', id: game.me.id, on });
+    game.send({ k: 'bl', on });
   }
   function inIframes() { return me.dodgeT >= P.iframes[0] && me.dodgeT <= P.iframes[1]; }
   function takeHit(dmg, sx, sz, kind) {
@@ -672,15 +925,16 @@
     }
     me.hp -= dmg;
     statusDirty = true;
-    if (me.hp <= 0) die(kind === 'arrow' ? 'an arrow' : 'a blade');
+    if (me.hp <= 0) die();
     return 'hit';
   }
-  function die(what) {
+  function die() {
+    if (me.dead) return;
     me.hp = 0; me.dead = true; me.lives--;
     setBlocking(false);
     game.setMove({ frozen: true });
-    if (me.lives <= 0) { me.out = true; shout('YOU DIED', '#ff4d4d', 4); }
-    else shout('YOU DIED', '#ff4d4d', 3);
+    me.out = me.lives <= 0;
+    shout('YOU DIED', '#ff4d4d', me.out ? 4 : 3);
     statusDirty = true; sendStatus(true);
     setTimeout(() => {
       if (!playing() || round.id !== myRoundId) return;
@@ -701,6 +955,7 @@
     if (d > m.rg + 0.55 || Math.abs(py - m.y) > 2) return;
     const fx = -Math.sin(m.ry), fz = -Math.cos(m.ry);
     if (d > 0.5 && (fx * dx + fz * dz) / d < 0.25) return;    // outside the swing arc
+    if (blocked(m.x, m.y + 1.1, m.z, px, py + 1.1, pz)) return; // a wall is in the way
     takeHit(m.d, m.x, m.z, 'melee');
   }
 
@@ -725,14 +980,16 @@
   game.on('message', (m, from) => {
     if (!m || typeof m !== 'object') return;
     switch (m.k) {
-      case 'en': if (!game.isHost && Array.isArray(m.e)) onEnemies(m.e); break;
+      case 'en': if (!game.isHost && Array.isArray(m.e)) onEnemies(m); break;
       case 'st': if (!game.isHost) handleStrike(m); break;
-      case 'ar': if (!game.isHost && m.o && m.v) spawnArrow(m); break;
+      case 'ar': if (!game.isHost && Array.isArray(m.o) && Array.isArray(m.v)) spawnArrow(m); break;
       case 'ag': removeArrow(m.id); break;
       case 'hit': if (game.isHost && Array.isArray(m.h)) applyHits(m.h.slice(0, 5), from); break;
       case 'kill': if (!game.isHost) { const e = enemies[m.i]; if (e) e.hp = 0; onKill(m.i, m.by); } break;
-      case 'sw': swings.set(from, now); break;
+      case 'door': setDoors(true, true); break;
+      case 'sw': game.anim(from, 'slash', { duration: 0.42 }); break;
       case 'bl': setShieldPose(from, !!m.on); break;
+      case 'rl': if (Array.isArray(m.d)) game.anim(from, 'roll', { dir: m.d, duration: P.dodgeTime + 0.08 }); break;
       default: break;
     }
   });
@@ -757,28 +1014,29 @@
       players[p.id] = { p: p.p, r: p.r, vel: old ? [old.vel[0] * 0.7 + vel[0] * 0.3, 0, old.vel[2] * 0.7 + vel[2] * 0.3] : vel };
     }
     if (mine) { me.pos = mine.p; me.r = mine.r; if (mine.p[1] > B - 3) me.arrived = true; }
-    if (!built || !playing()) { flush(); return; }
+    if (builtSeed == null || !playing()) { flush(); return; }
 
     // my timers
     if (me.dodgeT >= 0) { me.dodgeT += dt; if (me.dodgeT > P.dodgeTime) me.dodgeT = -1; }
     if (!me.blocking && now - me.lastAct > P.regenDelay && now > me.drinkUntil) me.st = Math.min(P.stamina, me.st + P.regen * dt);
     if (me.blocking) me.st = Math.min(P.stamina, me.st + 6 * dt);
     if (me.blocking && !(keys.KeyE || keys.Mouse2)) setBlocking(false);
-    // hazards: freezing moat, falling off the arena
+    // hazards: the freezing moat, spikes on the maze walls, falling off the arena
     if (!me.dead && !me.out && me.arrived && isParticipant(game.me.id)) {
       const [x, y, z] = me.pos;
       if (y < B - 1.2 && inRect(x, z, MOAT) && !inRect(x, z, { x0: -31, x1: 31, z0: -101, z1: -39 })) {
         me.hp -= 9 * dt; statusDirty = true;
         if (feedback.until < now) say('🥶 The moat is freezing! Get to a ramp!', 0.8);
-        if (me.hp <= 0) die('the moat');
+        if (me.hp <= 0) die();
       }
-      if (y < B - 12) die('a fall');
-    }
-
-    // sword swings (mine and everyone else's)
-    for (const [id, st] of swings) {
-      const ph = (now - st) / 0.25;
-      if (ph >= 1) { setSwordPose(id, null); swings.delete(id); } else setSwordPose(id, ph);
+      const onRamp = z > -44.4 && z < -41 && Math.abs(x) > 7.5 && Math.abs(x) < 26;
+      if (y > MH - 0.6 && y < MH + 0.8 && inRect(x, z, ISLAND, -0.3) && !inRect(x, z, KEEP, 1.4) && !onRamp) {
+        me.hp -= 30 * dt; statusDirty = true;
+        if (feedback.until < now) say('🗡 Spikes! Get off the maze walls!', 0.8);
+        if (me.hp <= 0) die();
+      }
+      if (inRect(x, z, KEEP) && !me.sawKeep && doorsOpen) { me.sawKeep = true; shout('The king flees! Corner him!', '#ffd36b', 2.5); }
+      if (y < B - 12) die();
     }
 
     // host simulates the castle's defenders
@@ -800,7 +1058,7 @@
   // ---------------------------------------------------------------------------
   // Start
   // ---------------------------------------------------------------------------
-  window.__castleWars = { enemies, me, players };   // debugging handle (inside the sandbox only)
+  window.__castleWars = { enemies, me, players, get open() { return open; }, get boxes() { return boxes; }, get doorsOpen() { return doorsOpen; }, setDoors };   // debugging handle (inside the sandbox only)
   onRound(round);
   if (round.phase !== 'playing') game.setTickRate(15);
 })();

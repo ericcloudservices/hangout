@@ -52,7 +52,17 @@ export class Avatar {
     this.object3D = new THREE.Group(); // position + yaw; origin at the feet
     this.object3D.name = 'Avatar';
     this.body = new THREE.Group(); // procedural bob / sway / lean
-    this.object3D.add(this.body);
+    // Roll rig (minigame animations): object3D -> rollYaw -> rollPivot -> rollInner -> body
+    this._rollYaw = new THREE.Group();
+    this._rollPivot = new THREE.Group();
+    this._rollInner = new THREE.Group();
+    this.object3D.add(this._rollYaw);
+    this._rollYaw.add(this._rollPivot);
+    this._rollPivot.add(this._rollInner);
+    this._rollInner.add(this.body);
+    this._anims = {};      // name -> { start, dur, opts }
+    this._blockAmt = 0;
+    this._blockOn = false;
 
     // motion state
     this._target = new THREE.Vector3();
@@ -183,6 +193,9 @@ export class Avatar {
     const armR = mesh(g.arm, bodyMat, 0.3, 1.2, 0);
     armL.rotation.z = -0.12;
     armR.rotation.z = 0.12;
+    // hand anchors (minigames attach swords / shields here)
+    const handL = new THREE.Object3D(); handL.name = 'hand_L'; handL.position.set(0, -0.4, 0); armL.add(handL);
+    const handR = new THREE.Object3D(); handR.name = 'hand_R'; handR.position.set(0, -0.4, 0); armR.add(handR);
 
     const head = new THREE.Group();
     head.position.set(0, 1.47, 0);
@@ -204,7 +217,7 @@ export class Avatar {
     mouth.scale.set(1, 0.18, 0.45);
     mouth.castShadow = false;
 
-    this._parts = { root, torso, legL, legR, armL, armR, head, eyeL, eyeR, mouth, bodyMat, headMat, limbMat };
+    this._parts = { root, torso, legL, legR, armL, armR, handL, handR, head, eyeL, eyeR, mouth, bodyMat, headMat, limbMat };
     this._model = root;
     this._modelKind = 'default';
     this._modelHolder = root;
@@ -409,6 +422,31 @@ export class Avatar {
 
   setVisible(b) { this.object3D.visible = !!b; }
 
+  /** Hand anchor for attachments ('left' | 'right'), or null for models without one. */
+  getHand(side) {
+    if (this._parts) return side === 'left' ? this._parts.handL : this._parts.handR;
+    if (!this._model) return null;
+    const names = side === 'left'
+      ? ['hand_l', 'hand.l', 'lefthand', 'mixamorig:lefthand', 'mixamoriglefthand', 'hand_left', 'l_hand']
+      : ['hand_r', 'hand.r', 'righthand', 'mixamorig:righthand', 'mixamorigrighthand', 'hand_right', 'r_hand'];
+    let found = null;
+    this._model.traverse((o) => { if (!found && names.includes(String(o.name).toLowerCase())) found = o; });
+    return found;
+  }
+
+  /**
+   * One-shot or held animations requested by minigames (visual only):
+   *  'roll'  { dir: [dx, dz] world direction, duration }  tumble forward along dir
+   *  'slash' { duration }                                 right-arm sword swing
+   *  'block' { on }                                       raise the left arm (held)
+   */
+  playAnim(name, opts = {}) {
+    if (name === 'block') { this._blockOn = !!opts.on; return; }
+    if (name !== 'roll' && name !== 'slash') return;
+    const dur = THREE.MathUtils.clamp(+opts.duration || (name === 'roll' ? 0.45 : 0.42), 0.1, 2);
+    this._anims[name] = { start: this._time, dur, opts };
+  }
+
   // ---------------- per-frame ----------------
 
   update(dt, camera) {
@@ -481,6 +519,30 @@ export class Avatar {
       p.head.rotation.z = Math.sin(ph) * -0.04 * sw;
       p.head.rotation.x = 0.03 * breathe * (1 - sw);
 
+      // minigame arm animations
+      this._blockAmt += ((this._blockOn ? 1 : 0) - this._blockAmt) * (1 - Math.exp(-dt * 18));
+      if (this._blockAmt > 0.01) {
+        const k = this._blockAmt;
+        p.armL.rotation.x += (1.35 - p.armL.rotation.x) * k;
+        p.armL.rotation.z += (0.6 - p.armL.rotation.z) * k;
+      }
+      const sl = this._anims.slash;
+      if (sl) {
+        const t = (this._time - sl.start) / sl.dur;
+        if (t >= 1) { delete this._anims.slash; b.rotation.y = 0; }
+        else {
+          // rest -> wind-up over the right shoulder -> fast diagonal cut to low left -> rest
+          const ease = (x) => x * x * (3 - 2 * x);
+          let x, z, w;
+          if (t < 0.3) { const u = ease(t / 0.3); x = 2.6 * u; z = 0.12 + 0.4 * u; w = u; }
+          else if (t < 0.62) { const u = ease((t - 0.3) / 0.32); x = 2.6 - 1.75 * u; z = 0.52 - 1.45 * u; w = 1; }
+          else { const u = ease((t - 0.62) / 0.38); x = 0.85 * (1 - u); z = -0.93 + 1.05 * u; w = 1 - u; }
+          p.armR.rotation.x = p.armR.rotation.x * (1 - w) + x * w;
+          p.armR.rotation.z = p.armR.rotation.z * (1 - w) + z * w;
+          b.rotation.y = (t < 0.3 ? 0.25 * ease(t / 0.3) : t < 0.62 ? 0.25 - 0.6 * ease((t - 0.3) / 0.32) : -0.35 * (1 - ease((t - 0.62) / 0.38)));
+        }
+      }
+
       this._blinkTimer -= dt;
       if (this._blinkTimer <= 0) { this._blink = 0.14; this._blinkTimer = 2 + Math.random() * 4; }
       let eyeY = 1;
@@ -489,6 +551,32 @@ export class Avatar {
         eyeY = 0.12 + 0.88 * Math.abs((this._blink / 0.14) * 2 - 1);
       }
       p.eyeL.scale.y = p.eyeR.scale.y = eyeY;
+    }
+
+    // roll (Elden Ring style dodge): turn toward the roll direction, tuck and tumble forward
+    const rl = this._anims.roll;
+    if (rl) {
+      const t = (this._time - rl.start) / rl.dur;
+      if (t >= 1) {
+        delete this._anims.roll;
+        this._rollYaw.rotation.y = 0; this._rollPivot.rotation.x = 0; this._rollPivot.position.y = 0;
+        this._rollInner.position.y = 0; this._rollInner.scale.set(1, 1, 1);
+      } else {
+        const d = rl.opts.dir || [0, 1];
+        const want = Math.atan2(-(+d[0] || 0), -(+d[1] || 0));
+        let dy = want - o.rotation.y;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        const turnIn = Math.min(1, t / 0.12), turnOut = t > 0.85 ? (1 - t) / 0.15 : 1;
+        this._rollYaw.rotation.y = dy * Math.min(turnIn, turnOut);
+        const u = THREE.MathUtils.clamp((t - 0.08) / 0.8, 0, 1);
+        const spin = u * u * (3 - 2 * u);
+        const c = 0.55;
+        this._rollPivot.position.y = c - 0.25 * Math.sin(Math.PI * t);
+        this._rollPivot.rotation.x = -Math.PI * 2 * spin;
+        this._rollInner.position.y = -c;
+        const tuck = Math.sin(Math.PI * t);
+        this._rollInner.scale.set(1, 1 - 0.38 * tuck, 1 - 0.1 * tuck);
+      }
     }
 
     // mouth smoothing: open fast, close a bit slower

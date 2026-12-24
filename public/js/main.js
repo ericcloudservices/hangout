@@ -126,6 +126,7 @@ const minigames = new Minigames({
     reset: () => Object.assign(moveMods, { speed: 1, frozen: false, jump: true, dash: null }),
   },
   respawn: () => respawn(),
+  avatarOf: (id) => (id === me.id ? localAvatar : remotes.get(String(id))?.avatar) || null,
   teleport: (p, yaw) => {
     me.pos.set(p[0], p[1], p[2]);
     me.velY = 0; me.onGround = false;

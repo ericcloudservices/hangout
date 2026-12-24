@@ -218,7 +218,7 @@ Added for **Castle Wars** (`minigames/castle-wars/`), and available to every min
 | `dir: [x, y, z]` | Point the object's long (Y) axis along a direction, e.g. an arrow along its velocity. |
 | `vel: [x, y, z]` | The game moves the object by this velocity every frame (projectiles), so you only add and remove it. |
 | `smooth: true` | Position and yaw updates glide instead of jumping. Send updates about 10 times a second. |
-| `shape: 'humanoid'` | A simple animated figure; `p` is its feet. `size` = height in m, `color` = clothes. `gear: { weapon: 'sword'\|'axe'\|'bow'\|'spear'\|'none', shield, helmet, crown, cape: '#hex', shieldColor, skin, metal }`. It walks automatically while it moves. |
+| `shape: 'humanoid'` | A simple animated figure; `p` is its feet. `size` = height in m, `color` = clothes. `gear: { weapon: 'sword'\|'axe'\|'bow'\|'spear'\|'none', shield, helmet (true, or 'full' for a closed great helm), crown, fat, cape: '#hex', shieldColor, skin, metal }`. It walks automatically while it moves. |
 | `pose` | Humanoid pose: `idle`, `walk`, `windup`, `attack`, `block`, `aim`, `hurt` or `dead`. |
 | `flash` | Change this number to flash a humanoid white for a moment (hit feedback). |
 
@@ -227,6 +227,9 @@ Added for **Castle Wars** (`minigames/castle-wars/`), and available to every min
 ```js
 game.world.batch([{ op: 'add', id: 'e1', props: {...} }, { op: 'update', id: 'e2', props: { p: [1, 0, 2] } }, { op: 'remove', id: 'x' }]);
 game.world.attach(id, playerId, 0, { offset: [0.4, 1.0, -0.4], followYaw: true }); // in the player's local space: x right, y up, -z forward
+// Hold it in a hand instead (moves with the arm; custom avatars without a hand bone use `offset`):
+game.world.attach(id, playerId, 0, { hand: 'right', handOffset: [0, -0.28, -0.41], handRot: [-0.6, 0, 0], offset: [0.4, 1.0, -0.4], followYaw: true });
+game.anim(playerId, 'slash', { duration: 0.42 }); // visual only, on THIS screen: 'slash', 'roll' { dir: [dx, dz] }, 'block' { on: true }
 game.dash(dx, dz, distance, duration);   // a dodge roll / dash for MY player, with wall collision
 game.setMove({ speed: 0.5, frozen: false, jump: true }); // slow down, freeze or stop jumping (reset when the minigame closes)
 game.setTickRate(30);                    // 'tick' up to 30 times a second (default 10)
@@ -235,6 +238,7 @@ game.hud(null);                          // hide it
 ```
 
 - While the panel is hidden, **mouse buttons** on the 3D view arrive as `key` events with `code` `'Mouse0'` (left) and `'Mouse2'` (right).
+- `game.anim` only changes what this screen shows. Send a message so the other players call it too (Castle Wars does this for swings, blocks and rolls).
 - If the minigame used `teleport`, the player is put back at the hangout's spawn point when they leave it.
 
 ### Example: a tiny world game (tag marker)
