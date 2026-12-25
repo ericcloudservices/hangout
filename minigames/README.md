@@ -30,10 +30,10 @@ To **uninstall** a game, delete its folder. To **install** one, drop its folder 
 
 ### Test it
 
-- **On the host's computer:** put the folder in the host's `minigames/` folder. It appears in the 🎲 Minigames menu (top bar) under "Games on this server".
+- **On the host's computer:** put the folder in the host's `minigames/` folder. It appears in the Games menu (top bar) under "Games on this server".
   Start it, and have a friend click Join (or open a second browser window yourself).
 - **From anywhere, without touching the host's computer:** put the folder in a GitHub repo and turn on
-  GitHub Pages (Settings → Pages). Then open the 🎲 Minigames menu and paste
+  GitHub Pages (Settings → Pages). Then open the Games menu and paste
   `https://<you>.github.io/<repo>/my-game/` under "Start a minigame from a link". Other players see "<you> started My Game (<you>.github.io) — Join?"
   and load it only if they click Join. Any host that sends CORS headers works (GitHub Pages, Netlify, …).
 

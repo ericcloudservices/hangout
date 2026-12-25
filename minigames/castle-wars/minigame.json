@@ -1,6 +1,6 @@
 {
   "title": "Castle Wars",
-  "description": "Storm a randomly built castle: cross the moat, fight through a maze of warriors and archers until the throne room opens, then corner the fleeing king. Hard! Co-op, 3 lives each.",
+  "description": "A campaign of five castles for 1 to 8 knights. Take the war camps, bring up the ram, find the rune seals in a maze that is different every time, and slay the king. A dragon guards the last castle.",
   "icon": "🏰",
   "minPlayers": 1,
   "maxPlayers": 8

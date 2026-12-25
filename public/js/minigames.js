@@ -5,14 +5,21 @@
 // to this manager only through postMessage, and this manager talks to the server with {t:'mg'} messages.
 // All text from minigames or other players is shown with textContent only.
 import * as THREE from 'three';
+import { Effects, Sound, ScreenFX, ColliderSet, partsGroup, base, TEXTURES, PART_SHAPES, FX_KINDS, SOUND_NAMES, MUSIC_NAMES } from './mgfx.js';
+import { buildFigure, POSES, WEAPONS } from './mgfigures.js';
 
-const SHAPES = new Set(['box', 'sphere', 'cylinder', 'cone', 'ring', 'text', 'humanoid']);
-const POSES = new Set(['idle', 'walk', 'windup', 'attack', 'block', 'aim', 'hurt', 'dead']);
-const WEAPONS = new Set(['none', 'sword', 'axe', 'bow', 'spear']);
-const MAX_OBJECTS = 800;
+const SHAPES = new Set(['box', 'sphere', 'cylinder', 'cone', 'ring', 'text', 'humanoid', 'parts']);
+const MAX_OBJECTS = 1200;
+const MAX_BUILD = 6000, MAX_BUILD_TOTAL = 12000, MAX_PARTS = 80;
+const ANIMS = new Set(['roll', 'slash', 'stab', 'block', 'aim', 'recoil', 'reload', 'drink', 'hit', 'downed', 'die', 'cheer']);
+const SLASHES = new Set(['right', 'left', 'overhead', 'thrust', 'spin']);
+const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+const TEX = new Set(TEXTURES);
+const WEATHER = new Set(['snow', 'rain', 'ash', 'ember', 'leaf', 'spore']);
 const MSG_MAX = 8 * 1024;
 const HTML_MAX = 2 * 1024 * 1024;
 const TICK_HZ = 10;
+const _hu = { pose: 'idle', speed: 0, t: 0, dt: 0 };
 const _yAxis = new THREE.Vector3(0, 1, 0);
 const _v1 = new THREE.Vector3();
 const _m1 = new THREE.Matrix4();
@@ -21,11 +28,14 @@ const _q1 = new THREE.Quaternion();
 const _e1 = new THREE.Euler();
 const _s1 = new THREE.Vector3(1, 1, 1);
 const DEFAULT_PANEL = { visible: true, width: 420, height: 480, position: 'right' };
+const PROXY_MAT = new THREE.MeshBasicMaterial();
 const LIMIT = 10000;
+const VISUAL = ['shape', 'size', 'color', 'opacity', 'label', 'text', 'glow', 'parts', 'gear', 'solid'];
 
 const finite = (n) => typeof n === 'number' && Number.isFinite(n);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r2 = (n) => Math.round(n * 100) / 100;
+const r3 = (n) => Math.round(n * 1000) / 1000;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -146,6 +156,7 @@ function cleanProps(p, base = {}) {
   if ('spin' in p) o.spin = finite(p.spin) ? clamp(p.spin, -50, 50) : 0;
   if ('bob' in p) o.bob = !!p.bob;
   if ('glow' in p) o.glow = !!p.glow;
+  if ('parts' in p) o.parts = Array.isArray(p.parts) ? p.parts.slice(0, MAX_PARTS).map(cleanItem).filter((x) => x && x.shape !== 'fire' && x.shape !== 'light') : [];
   if ('r' in p) o.r = finite(p.r) ? p.r : 0;
   if ('visible' in p) o.visible = p.visible !== false;
   // v2 props
@@ -161,106 +172,66 @@ function cleanProps(p, base = {}) {
     const g = p.gear && typeof p.gear === 'object' ? p.gear : {};
     const col = (c, d) => typeof c === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim()) ? c.trim() : d;
     o.gear = {
-      weapon: WEAPONS.has(g.weapon) ? g.weapon : 'none', shield: !!g.shield, helmet: g.helmet === 'full' ? 'full' : !!g.helmet, crown: !!g.crown, fat: !!g.fat,
-      cape: g.cape ? col(g.cape, '#7a1d1d') : null, skin: col(g.skin, '#e9c9a1'), metal: col(g.metal, '#9aa3ad'),
-      shieldColor: col(g.shieldColor, '#7b5a34'), eyes: g.eyes ? col(g.eyes, null) : null,
+      weapon: WEAPONS.has(g.weapon) ? g.weapon : 'none', shield: !!g.shield,
+      helmet: ['full', 'horned', 'hood'].includes(g.helmet) ? g.helmet : !!g.helmet, crown: !!g.crown, fat: !!g.fat,
+      cape: g.cape ? col(g.cape, '#7a1d1d') : null, skin: col(g.skin, null), metal: col(g.metal, '#9aa3ad'),
+      shieldColor: col(g.shieldColor, null), eyes: g.eyes ? col(g.eyes, null) : null,
+      body: ['zombie', 'skeleton', 'beast', 'dragon'].includes(g.body) ? g.body : 'human',
+      bulk: finite(g.bulk) ? Math.round(clamp(g.bulk, 0.5, 2.2) * 20) / 20 : 1,
+      armor: !!g.armor, ragged: !!g.ragged, spikes: !!g.spikes, horns: !!g.horns, hunch: !!g.hunch,
+      wings: g.wings ? col(g.wings, '#3a1420') : null, glow: g.glow ? col(g.glow, null) : null, trim: g.trim ? col(g.trim, null) : null,
     };
   }
   return o;
 }
 
-// ---------- humanoid figure (enemies, NPCs) ----------
-const matCache = new Map();
-function cachedMat(color, extra = {}) {
-  const key = color + JSON.stringify(extra);
-  let m = matCache.get(key);
-  if (!m) { m = new THREE.MeshStandardMaterial({ color: new THREE.Color(color), roughness: 0.6, metalness: 0.15, ...extra }); matCache.set(key, m); }
-  return m;
+// ---------- v3: sanitizing (everything from a minigame page is untrusted) ----------
+const hex = (c, d) => (typeof c === 'string' && HEX.test(c.trim()) ? c.trim() : d);
+const num = (v, a, b, d) => (finite(v) ? clamp(v, a, b) : d);
+const vecN = (v, lim) => (Array.isArray(v) && v.length === 3 && finite(v[0]) && finite(v[1]) && finite(v[2]) ? [clamp(v[0], -lim, lim), clamp(v[1], -lim, lim), clamp(v[2], -lim, lim)] : null);
+/** One piece of world.build or of a 'parts' object. Returns null if it is unusable. */
+function cleanItem(it) {
+  if (!it || typeof it !== 'object') return null;
+  const p = vecN(it.p || [0, 0, 0], LIMIT);
+  if (!p) return null;
+  if (it.shape === 'fire') return { shape: 'fire', p, size: num(it.size, 0.1, 8, 1), color: hex(it.color, '#ffb347'), light: it.light !== false };
+  if (it.shape === 'light') return { shape: 'light', p, color: hex(it.color, '#ffd9a0'), intensity: num(it.intensity, 0, 200, 20), dist: num(it.dist, 1, 60, 14) };
+  const size = finite(it.size) ? [it.size, it.size, it.size] : vecN(it.size || [1, 1, 1], 500);
+  if (!size) return null;
+  const o = { shape: PART_SHAPES.has(it.shape) ? it.shape : 'box', p, size: size.map((v) => Math.max(0.005, Math.abs(v))), color: hex(it.color, '#ffffff') };
+  const rot = it.rot ? vecN(it.rot, 100) : finite(it.r) && it.r ? [0, it.r, 0] : null;
+  if (rot && (rot[0] || rot[1] || rot[2])) o.rot = rot;
+  if (TEX.has(it.tex)) o.tex = it.tex;
+  if (it.solid) o.solid = true;
+  if (it.hide) o.hide = true;
+  if (it.glow) o.glow = true;
+  if (it.metal) o.metal = true;
+  if (finite(it.opacity) && it.opacity < 1) o.opacity = Math.round(clamp(it.opacity, 0.05, 1) * 20) / 20;
+  return o;
 }
-const flashMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 1 });
-function box(w, h, d, mat, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(geometryFor('box'), mat);
-  m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = true;
-  return m;
+function cleanFx(o) {
+  if (!o || typeof o !== 'object') return {};
+  const out = {};
+  for (const [k, lim] of [['p', LIMIT], ['to', LIMIT], ['dir', 50]]) { const v = o[k] ? vecN(o[k], lim) : null; if (v) out[k] = v; }
+  if (o.color) { const c = hex(o.color, null); if (c) out.color = c; }
+  for (const [k, a, b] of [['scale', 0.05, 12], ['count', 0, 8], ['radius', 0, 40], ['r', 0, 80], ['dur', 0.05, 12], ['speed', 2, 400], ['amount', 0, 2]]) if (finite(o[k])) out[k] = clamp(o[k], a, b);
+  if (o.glow) out.glow = true;
+  if (o.hit === 'wall' || o.hit === 'flesh') out.hit = o.hit;
+  if (o.text != null) out.text = cleanStr(o.text, 12);
+  return out;
 }
-function buildHumanoid(props) {
-  const g = props.gear || { weapon: 'none', skin: '#e9c9a1', metal: '#9aa3ad', shieldColor: '#7b5a34' };
-  const body = cachedMat(props.color || '#8b2f2f');
-  const skin = cachedMat(g.skin || '#e9c9a1');
-  const metal = cachedMat(g.metal || '#9aa3ad', { metalness: 0.6, roughness: 0.35 });
-  const dark = cachedMat('#2b2620');
-  const root = new THREE.Group();
-  const fig = new THREE.Group(); root.add(fig);
-  const pivot = (x, y) => { const q = new THREE.Group(); q.position.set(x, y, 0); fig.add(q); return q; };
-  const fat = !!g.fat;
-  const hx = fat ? 0.22 : 0.14, sx = fat ? 0.62 : 0.42;
-  const lLeg = pivot(-hx, 0.86), rLeg = pivot(hx, 0.86);
-  const legW = fat ? 0.3 : 0.22;
-  lLeg.add(box(legW, 0.86, legW + 0.04, dark, 0, -0.43, 0)); rLeg.add(box(legW, 0.86, legW + 0.04, dark, 0, -0.43, 0));
-  const torso = fat ? box(0.98, 0.8, 0.72, body, 0, 1.2, 0) : box(0.62, 0.74, 0.36, body, 0, 1.22, 0); fig.add(torso);
-  if (fat) {   // a big round belly and a belt
-    const belly = new THREE.Mesh(geometryFor('sphere'), body); belly.scale.set(1.05, 0.85, 0.95); belly.position.set(0, 1.08, -0.08); belly.castShadow = true; fig.add(belly);
-    fig.add(box(1.02, 0.1, 0.8, cachedMat('#3a2a12'), 0, 0.92, -0.02));
-  }
-  const head = new THREE.Mesh(geometryFor('sphere'), skin); head.scale.setScalar(0.36); head.position.set(0, 1.8, 0); head.castShadow = true; fig.add(head);
-  const eyeMat = g.eyes ? cachedMat(g.eyes, { emissive: new THREE.Color(g.eyes), emissiveIntensity: 1.6 }) : cachedMat('#111111');
-  if (g.helmet !== 'full') for (const ex of [-0.07, 0.07]) { const e = new THREE.Mesh(geometryFor('sphere'), eyeMat); e.scale.setScalar(0.05); e.position.set(ex, 1.82, -0.17); fig.add(e); }
-  if (g.helmet === 'full') {   // closed great helm with a visor slit and breathing holes
-    fig.add(box(0.44, 0.48, 0.44, metal, 0, 1.82, 0));
-    fig.add(box(0.46, 0.05, 0.46, metal, 0, 2.07, 0));
-    fig.add(box(0.36, 0.045, 0.02, dark, 0, 1.86, -0.225));
-    fig.add(box(0.02, 0.3, 0.02, dark, 0, 1.76, -0.225));
-    for (const bx of [-0.1, 0.1]) fig.add(box(0.04, 0.04, 0.02, dark, bx, 1.7, -0.225));
-    fig.add(box(0.05, 0.12, 0.3, cachedMat(g.cape || '#7a1d1d'), 0, 2.15, 0.02));
-  } else if (g.helmet) {
-    const h = new THREE.Mesh(geometryFor('cylinder'), metal); h.scale.set(0.42, 0.26, 0.42); h.position.set(0, 1.9, 0); fig.add(h);
-    fig.add(box(0.06, 0.2, 0.06, metal, 0, 2.1, 0));
-  }
-  if (g.crown) {
-    const c = new THREE.Mesh(geometryFor('cylinder'), cachedMat('#f2c230', { emissive: new THREE.Color('#7a5a00'), metalness: 0.8, roughness: 0.3 }));
-    c.scale.set(0.34, 0.16, 0.34); c.position.set(0, 2.02, 0); fig.add(c);
-  }
-  if (g.cape) fig.add(box(fat ? 0.9 : 0.58, 1.05, 0.04, cachedMat(g.cape), 0, 1.05, fat ? 0.38 : 0.21));
-  const lArm = pivot(-sx, 1.52), rArm = pivot(sx, 1.52);
-  lArm.add(box(0.18, 0.7, 0.2, body, 0, -0.33, 0)); rArm.add(box(0.18, 0.7, 0.2, body, 0, -0.33, 0));
-  lArm.add(box(0.16, 0.14, 0.16, skin, 0, -0.72, 0)); rArm.add(box(0.16, 0.14, 0.16, skin, 0, -0.72, 0));
-  let weaponMesh = null;
-  if (g.weapon === 'sword') { weaponMesh = box(0.07, 0.05, 1.05, metal, 0, -0.72, -0.55); rArm.add(weaponMesh); rArm.add(box(0.3, 0.06, 0.06, dark, 0, -0.72, -0.04)); }
-  else if (g.weapon === 'axe') { rArm.add(box(0.06, 0.06, 1.0, dark, 0, -0.72, -0.5)); weaponMesh = box(0.06, 0.4, 0.28, metal, 0, -0.6, -0.95); rArm.add(weaponMesh); }
-  else if (g.weapon === 'spear') { rArm.add(box(0.05, 0.05, 2.0, dark, 0, -0.72, -0.8)); weaponMesh = box(0.08, 0.08, 0.3, metal, 0, -0.72, -1.9); rArm.add(weaponMesh); }
-  else if (g.weapon === 'bow') { weaponMesh = box(0.05, 1.15, 0.08, cachedMat('#6b4422'), 0, -0.72, -0.08); lArm.add(weaponMesh); }
-  if (g.shield) lArm.add(box(0.62, 0.72, 0.08, cachedMat(g.shieldColor || '#7b5a34'), -0.05, -0.5, -0.2));
-  const scale = Array.isArray(props.size) ? props.size[1] / 1.8 : (finite(props.size) ? props.size / 1.8 : 1);
-  root.scale.setScalar(clamp(scale, 0.2, 10));
-  return { root, fig, lLeg, rLeg, lArm, rArm, torso, head, phase: Math.random() * 6, ang: { la: 0, ra: 0, ll: 0, rl: 0, lay: 0 }, flashUntil: 0, lastFlash: props.flash || 0 };
-}
-function animateHumanoid(h, pose, speed, t, dt) {
-  const k = 1 - Math.exp(-14 * dt);
-  const walking = speed > 0.25 && pose !== 'dead';
-  if (walking) h.phase += dt * clamp(speed, 0.5, 8) * 2.6;
-  const sw = walking ? Math.sin(h.phase) * clamp(0.35 + speed * 0.12, 0.35, 0.9) : 0;
-  let la = -sw * 0.8, ra = sw * 0.8, ll = sw, rl = -sw, lay = 0;
-  if (!walking) { la = 0.05; ra = 0.05; }
-  switch (pose) {
-    case 'windup': ra = Math.PI + 0.6; break;
-    case 'attack': ra = 1.25; break;
-    case 'block': la = 1.45; break;
-    case 'aim': la = 1.5; ra = 1.3; break;
-    case 'hurt': la = -0.4; ra = -0.4; break;
-    case 'dead': la = 0.3; ra = -0.3; ll = 0; rl = 0; lay = -Math.PI / 2; break;
-    default: break;
-  }
-  const a = h.ang;
-  a.la += (la - a.la) * k; a.ra += (ra - a.ra) * (pose === 'attack' ? 1 - Math.exp(-30 * dt) : k);
-  a.ll += (ll - a.ll) * k; a.rl += (rl - a.rl) * k; a.lay += (lay - a.lay) * (1 - Math.exp(-6 * dt));
-  h.lArm.rotation.x = a.la; h.rArm.rotation.x = a.ra; h.lLeg.rotation.x = a.ll; h.rLeg.rotation.x = a.rl;
-  h.fig.rotation.x = a.lay; h.fig.position.y = pose === 'dead' ? 0.18 : (walking ? Math.abs(Math.sin(h.phase)) * 0.05 : Math.sin(t * 2) * 0.01);
-  const flashing = t < h.flashUntil;
-  if (flashing !== !!h.flashing) {
-    h.flashing = flashing;
-    if (flashing) { h.torsoMat = h.torso.material; h.headMat = h.head.material; h.torso.material = flashMat; h.head.material = flashMat; }
-    else { h.torso.material = h.torsoMat; h.head.material = h.headMat; }
-  }
+function cleanEnv(e) {
+  if (!e || typeof e !== 'object') return null;
+  const o = {};
+  if (Array.isArray(e.sky)) o.sky = [0, 1, 2].map((i) => hex(e.sky[i], '#8fb4d8'));
+  if (e.glow) o.glow = hex(e.glow, undefined);
+  o.stars = num(e.stars, 0, 1, 0);
+  if (Array.isArray(e.fog)) o.fog = [hex(e.fog[0], '#8fb4d8'), num(e.fog[1], 0, 1000, 40), num(e.fog[2], 1, 2000, 170)];
+  if (e.sun && typeof e.sun === 'object') o.sun = { color: hex(e.sun.color, '#fff2dc'), intensity: num(e.sun.intensity, 0, 8, 2), dir: vecN(e.sun.dir, 1000) || [22, 40, 14] };
+  if (e.ambient && typeof e.ambient === 'object') o.ambient = { sky: hex(e.ambient.sky, '#dcefff'), ground: hex(e.ambient.ground, '#7a6a55'), intensity: num(e.ambient.intensity, 0, 6, 1) };
+  o.exposure = num(e.exposure, 0.2, 3, 1);
+  o.weather = WEATHER.has(e.weather) ? e.weather : null;
+  return o;
 }
 
 function sizeVec(size, fallback = 1) {
@@ -277,8 +248,12 @@ export class Minigames {
    *  getPlayers() -> [{id, name, color, p, r, object3D?}]  (everyone in the room, including me)
    *  teleport(p, yaw)
    */
-  constructor({ scene, net, ui, world, camera, canvas = null, getMe, getPlayers, teleport, movement = null, respawn = null, avatarOf = null }) {
-    Object.assign(this, { scene, net, ui, world, camera, canvas, getMe, getPlayers, teleportFn: teleport, movement, respawnFn: respawn, avatarOf });
+  constructor({ scene, net, ui, world, camera, canvas = null, getMe, getPlayers, teleport, movement = null, respawn = null, avatarOf = null, setCameraMode = null }) {
+    Object.assign(this, { scene, net, ui, world, camera, canvas, getMe, getPlayers, teleportFn: teleport, movement, respawnFn: respawn, avatarOf, setCameraMode });
+    this.sound = new Sound(camera);
+    this.screen = new ScreenFX();
+    this.fx = null;          // created when a game uses it
+    this.fpKick = 0;
     this.sessions = [];
     this.known = new Set();
     this.cur = null;          // current session context
@@ -409,6 +384,10 @@ export class Minigames {
     this.time += dt;
     const c = this.cur;
     if (!c) return;
+    this.camera.updateMatrixWorld();
+    if (this.fx) { this.fx.viewH = this.canvas?.height || 700; this.fx.update(dt); }
+    this.screen.update(dt);
+    this.fpKick *= Math.exp(-dt * 14);
     let players = null;
     if (c.solids.size && this.world.collisionMeshes !== c.solidRef) {
       // The map was (re)loaded and replaced the collision list: put our solid objects back in.
@@ -433,18 +412,29 @@ export class Minigames {
           o.mesh.position.y = pr.bob ? Math.sin(t * 2.2 + o.phase) * 0.15 : 0;
         }
         if (o.hum) {
-          if ((pr.flash || 0) !== o.hum.lastFlash) { o.hum.lastFlash = pr.flash || 0; o.hum.flashUntil = t + 0.14; }
+          if ((pr.flash || 0) !== o.lastFlash) { o.lastFlash = pr.flash || 0; o.hum.hit(t); }
           if (o.yawTarget != null) {
             let d = o.yawTarget - o.holder.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
             o.holder.rotation.y += d * (1 - Math.exp(-12 * dt));
           }
-          animateHumanoid(o.hum, pr.pose || 'idle', o.target ? (o.speed || 0) : 0, t, dt);
+          if (o.holder.visible) {
+            _hu.pose = pr.pose || 'idle'; _hu.speed = o.target ? (o.speed || 0) : 0; _hu.t = t; _hu.dt = dt;
+            o.hum.update(_hu);
+          }
         }
         if (o.attach) {
           players = players || this._players();
           const pl = players.find((p) => p.id === o.attach.playerId);
           if (!pl) { o.holder.visible = false; continue; }
           o.holder.visible = pr.visible !== false;
+          if (o.attach.fp && pl.object3D && !pl.object3D.visible && o.attach.playerId === this._myId()) {
+            // first person: hold it in front of the camera
+            const f = o.attach.fp;
+            _m1.makeTranslation(f[0], f[1], f[2] + this.fpKick * 0.12);
+            _m2.multiplyMatrices(this.camera.matrixWorld, _m1).decompose(o.holder.position, o.holder.quaternion, o.holder.scale);
+            o.handMode = true;
+            continue;
+          }
           if (o.attach.hand) {
             let hand = null;
             try { hand = this.avatarOf?.(o.attach.playerId)?.getHand(o.attach.hand) || null; } catch { hand = null; }
@@ -483,10 +473,21 @@ export class Minigames {
         type: 'tick',
         me: me ? { p: me.p, r: me.r } : null,
         players: players.map((p) => ({ id: p.id, name: p.name, p: p.p, r: p.r })),
+        cam: this._cam(),
       });
     }
   }
 
+  _cam() {
+    this.camera.updateMatrixWorld();
+    const p = this.camera.getWorldPosition(_v1), out = { p: [r3(p.x), r3(p.y), r3(p.z)], d: null };
+    const d = this.camera.getWorldDirection(_v1);
+    out.d = [d.x, d.y, d.z];
+    return out;
+  }
+  _fx() { if (!this.fx) this.fx = new Effects({ root: this.root, camera: this.camera, world: this.world }); return this.fx; }
+  /** Camera shake for main.js: 0..1.2 */
+  get shake() { return this.fx ? this.fx.shake : 0; }
   _players() {
     try { return (this.getPlayers() || []).filter((p) => p && p.id != null && Array.isArray(p.p)); } catch { return []; }
   }
@@ -512,7 +513,8 @@ export class Minigames {
       panel: { ...DEFAULT_PANEL },
       ready: false,
       iframe: null,
-      limits: { toast: bucket(2, 4), teleport: bucket(10, 20), send: bucket(40, 80), world: bucket(400, 800), dash: bucket(4, 4), anim: bucket(20, 40) },
+      limits: { toast: bucket(2, 4), teleport: bucket(10, 20), send: bucket(60, 150), world: bucket(500, 1000), dash: bucket(4, 4), anim: bucket(120, 240), fx: bucket(500, 1000), sound: bucket(60, 90) },
+      builds: new Map(), buildCount: 0,
       solids: new Set(), solidRef: null, tickHz: TICK_HZ, teleported: false,
     };
     this.cur = c;
@@ -571,15 +573,21 @@ export class Minigames {
   _teardown() {
     const c = this.cur;
     if (!c) return;
-    this.cur = null;
+    this.cur = null; this._tearing = c;
     for (const id of [...c.objects.keys()]) this._removeObj(c, id);
+    for (const id of [...c.builds.keys()]) this._removeBuild(c, id);
     try { this.movement?.reset(); } catch { /* ignore */ }
-    for (const pl of this._players()) { try { const av = this.avatarOf?.(pl.id); av?.playAnim('block', { on: false }); av?.playAnim('aim', { on: false }); } catch { /* ignore */ } }
+    try { this.setCameraMode?.(null); this.world.setEnvironment?.(null); } catch (err) { console.warn(err); }
+    if (this.fx) { this.fx.dispose(); this.fx = null; }
+    this.sound.stop(); this.screen.reset(); this.fpKick = 0; this._hudKey = null;
+    for (const pl of this._players()) { try { const av = this.avatarOf?.(pl.id); for (const n of ['block', 'aim', 'downed', 'die']) av?.playAnim(n, { on: false }); av?.setOutfit?.(null); } catch { /* ignore */ } }
     this._hud(null);
+    this._tearing = null;
     if (c.teleported) { try { this.respawnFn?.(); } catch (err) { console.warn(err); } }
     if (c.iframe) { c.iframe.srcdoc = ''; c.iframe.remove(); }
     this.dom.frameWrap.replaceChildren();
     this.dom.panel.classList.add('hidden');
+    document.body.classList.remove('mg-playing');
     this._scoreRows = null;
     this._renderSessions();
     this._renderHud();
@@ -637,6 +645,54 @@ export class Minigames {
         if (!c.limits.world()) return;
         this._world(c, m);
         return;
+      case 'world.build': if (c.limits.world()) this._build(c, m); return;
+      case 'env': {
+        const e = cleanEnv(m.spec);
+        try { this.world.setEnvironment?.(e); } catch (err) { console.warn(err); }
+        this._fx().weather = e ? e.weather : null;
+        return;
+      }
+      case 'fx':
+        if (!Array.isArray(m.list)) return;
+        for (const it of m.list.slice(0, 120)) {
+          if (!Array.isArray(it) || !FX_KINDS.has(it[0]) || !c.limits.fx()) continue;
+          this._fx().play(it[0], cleanFx(it[1]));
+        }
+        return;
+      case 'sound': {
+        if (!SOUND_NAMES.has(m.name) || !c.limits.sound()) return;
+        const o = m.opts || {};
+        this.sound.play(m.name, { p: o.p ? vecN(o.p, LIMIT) : null, vol: num(o.vol, 0, 2, 1), rate: num(o.rate, 0.25, 4, 1) });
+        return;
+      }
+      case 'music': this.sound.music(MUSIC_NAMES.has(m.mood) ? m.mood : null); return;
+      case 'screen': {
+        const o = m.opts || {}, out = {};
+        if ('cross' in o) out.cross = ['cross', 'dot'].includes(o.cross) ? o.cross : 'none';
+        if (finite(o.spread)) out.spread = o.spread;
+        if (o.color) out.color = hex(o.color, '#ffffff');
+        if (o.hit) out.hit = o.hit === 'kill' || o.hit === 'head' ? o.hit : true;
+        if (finite(o.hurt)) out.hurt = clamp(o.hurt, 0, 1);
+        if (finite(o.low)) out.low = o.low;
+        if (o.flash) out.flash = hex(o.flash, null);
+        this.screen.set(out);
+        if (finite(o.shake)) this._fx().addShake(null, clamp(o.shake, 0, 1));
+        return;
+      }
+      case 'setCamera': {
+        const o = m.spec;
+        let spec = null;
+        if (o && typeof o === 'object') spec = { mode: o.mode === 'shoulder' ? 'shoulder' : 'chase', side: num(o.side, -2, 2, 0.6), up: num(o.up, -1, 3, 0.15), dist: num(o.dist, 0.5, 14, o.mode === 'shoulder' ? 2.8 : 5), fov: num(o.fov, 40, 100, 70) };
+        this.setCameraMode?.(spec);
+        return;
+      }
+      case 'wear': {
+        if (typeof m.playerId !== 'string' || !c.limits.anim()) return;
+        const o = m.spec;
+        const spec = o && typeof o === 'object' ? { helmet: ['full', 'horned'].includes(o.helmet) ? o.helmet : null, armor: !!o.armor, metal: hex(o.metal, '#b9c2cc'), plume: hex(o.plume, null), cape: hex(o.cape, null) } : null;
+        try { this.avatarOf?.(m.playerId)?.setOutfit?.(spec); } catch (err) { console.warn(err); }
+        return;
+      }
       case 'world.batch': {
         if (!c.limits.world() || !Array.isArray(m.ops)) return;
         for (const op of m.ops.slice(0, 600)) {
@@ -658,6 +714,7 @@ export class Minigames {
         if (finite(o.speed)) mods.speed = clamp(o.speed, 0, 2);
         if ('frozen' in o) mods.frozen = !!o.frozen;
         if ('jump' in o) mods.jump = o.jump !== false;
+        if (finite(o.jumpPower)) mods.jumpPower = clamp(o.jumpPower, 0, 2);
         try { this.movement?.set(mods); } catch (err) { console.warn(err); }
         return;
       }
@@ -666,10 +723,14 @@ export class Minigames {
         return;
       case 'hud': this._hud(m.spec); return;
       case 'anim': {
-        if (!c.limits.anim() || typeof m.playerId !== 'string' || !['roll', 'slash', 'block', 'aim'].includes(m.name)) return;
+        if (!c.limits.anim() || typeof m.playerId !== 'string' || !ANIMS.has(m.name)) return;
         const o = m.opts && typeof m.opts === 'object' ? m.opts : {};
         const opts = {};
-        if (finite(o.duration)) opts.duration = clamp(o.duration, 0.1, 2);
+        if (finite(o.duration)) opts.duration = clamp(o.duration, 0.1, 6);
+        if (finite(o.pitch)) opts.pitch = clamp(o.pitch, -1.5, 1.5);
+        if (finite(o.amount)) opts.amount = clamp(o.amount, 0, 3);
+        if (SLASHES.has(o.style)) opts.style = o.style;
+        if (m.name === 'recoil' && m.playerId === this._myId()) this.fpKick = Math.min(1.5, this.fpKick + (opts.amount ?? 1) * 0.6);
         if (Array.isArray(o.dir) && o.dir.length >= 2 && finite(o.dir[0]) && finite(o.dir[1])) opts.dir = [o.dir[0], o.dir[1]];
         if ('on' in o) opts.on = !!o.on;
         try { this.avatarOf?.(m.playerId)?.playAnim(m.name, opts); } catch (err) { console.warn(err); }
@@ -736,15 +797,16 @@ export class Minigames {
       case 'world.update': {
         const o = id && c.objects.get(id);
         if (!o) return;
+        if (!m.props || typeof m.props !== 'object') return;
         const before = o.props;
         o.props = cleanProps(m.props, before);
-        const visualKeys = ['shape', 'size', 'color', 'opacity', 'label', 'text', 'glow'];
+        const visualKeys = VISUAL.filter((k) => k in m.props);
         if (visualKeys.some((k) => JSON.stringify(before[k]) !== JSON.stringify(o.props[k]))) this._buildVisual(o);
         else this._placeHolder(o);
         return;
       }
-      case 'world.remove': if (id) this._removeObj(c, id); return;
-      case 'world.clear': for (const k of [...c.objects.keys()]) this._removeObj(c, k); return;
+      case 'world.remove': if (id) { this._removeObj(c, id); this._removeBuild(c, id); } return;
+      case 'world.clear': for (const k of [...c.objects.keys()]) this._removeObj(c, k); for (const k of [...c.builds.keys()]) this._removeBuild(c, k); return;
       case 'world.attach': {
         const o = id && c.objects.get(id);
         if (!o) return;
@@ -754,7 +816,7 @@ export class Minigames {
         const v3 = (a, lim) => Array.isArray(a) && a.length === 3 && a.every(finite) ? a.map((v) => clamp(v, -lim, lim)) : null;
         const hand = ao.hand === 'left' || ao.hand === 'right' ? ao.hand : null;
         o.attach = { playerId: String(m.playerId), offsetY: finite(m.offsetY) ? clamp(m.offsetY, -50, 50) : 2.3, offset: off, followYaw: !!ao.followYaw,
-          hand, handOffset: v3(ao.handOffset, 3) || [0, 0, 0], handRot: v3(ao.handRot, 7) || [0, 0, 0] };
+          fp: v3(ao.fp, 3), hand, handOffset: v3(ao.handOffset, 3) || [0, 0, 0], handRot: v3(ao.handRot, 7) || [0, 0, 0] };
         return;
       }
       default: return;
@@ -782,22 +844,68 @@ export class Minigames {
     if (o.hum && p.smooth && o.placed && o.holder.children.length) o.yawTarget = p.r || 0;
     else if (!o.attach || !o.attach.followYaw) { o.holder.rotation.y = p.r || 0; o.yawTarget = null; }
     o.holder.visible = p.visible !== false;
+    if (o.solidMesh || o.colliders) o.holder.updateMatrixWorld(true);
+  }
+
+  // Static scenery: merged meshes to look at, one ColliderSet to bump into, torches and lamps for the effects layer.
+  _build(c, m) {
+    const id = typeof m.id === 'string' ? m.id.slice(0, 64) : null;
+    if (!id || !Array.isArray(m.items)) return;
+    this._removeBuild(c, id);
+    if (m.items.length > MAX_BUILD || c.buildCount + m.items.length > MAX_BUILD_TOTAL) console.warn(`[minigames] world.build('${id}'): too many pieces, the rest is dropped`);
+    const items = [];
+    for (const raw of m.items.slice(0, Math.max(0, Math.min(MAX_BUILD, MAX_BUILD_TOTAL - c.buildCount)))) { const it = cleanItem(raw); if (it) items.push(it); }
+    const fires = [], lamps = [], pieces = [], solids = [];
+    for (const it of items) {
+      if (it.shape === 'fire') {
+        const col = new THREE.Color(it.color);
+        fires.push({ p: it.p, size: it.size, c: [col.r, col.g, col.b], c2: [col.r * 0.7, col.g * 0.15, col.b * 0.05] });
+        if (it.light) lamps.push({ p: [it.p[0], it.p[1] + 0.4 * it.size, it.p[2]], color: it.color, i: 16 * Math.sqrt(it.size), d: 13 * Math.sqrt(it.size) });
+      } else if (it.shape === 'light') lamps.push({ p: it.p, color: it.color, i: it.intensity, d: it.dist });
+      else { if (!it.hide) pieces.push(it); if (it.solid) solids.push(it); }
+    }
+    const group = partsGroup(pieces);
+    group.name = 'mgbuild:' + id;
+    group.traverse((n) => { n.matrixAutoUpdate = false; });
+    group.updateMatrixWorld(true);
+    this.root.add(group);
+    const b = { group, count: items.length, colliders: null };
+    if (solids.length) { b.colliders = new ColliderSet(solids); this._addSolid(c, b.colliders); }
+    c.builds.set(id, b);
+    c.buildCount += b.count;
+    this._fx().setFixtures(id, fires, lamps);
+  }
+  _removeBuild(c, id) {
+    const b = c.builds.get(id);
+    if (!b) return;
+    this.root.remove(b.group);
+    b.group.traverse((n) => { if (n.isMesh) n.geometry.dispose(); });
+    if (b.colliders) this._dropSolid(c, b.colliders);
+    c.builds.delete(id);
+    c.buildCount -= b.count;
+    this.fx?.setFixtures(id, [], []);
+  }
+  _addSolid(c, mesh) {
+    c.solids.add(mesh);
+    const arr = this.world.collisionMeshes;
+    if (Array.isArray(arr) && !arr.includes(mesh)) arr.push(mesh);
+  }
+  _dropSolid(c, mesh) {
+    c?.solids.delete(mesh);
+    const arr = this.world.collisionMeshes;
+    const i = Array.isArray(arr) ? arr.indexOf(mesh) : -1;
+    if (i >= 0) arr.splice(i, 1);
   }
 
   _disposeVisual(o) {
-    if (o.solidMesh) {
-      const c = this.cur;
-      c?.solids.delete(o.solidMesh);
-      const arr = this.world.collisionMeshes;
-      const i = Array.isArray(arr) ? arr.indexOf(o.solidMesh) : -1;
-      if (i >= 0) arr.splice(i, 1);
-      o.solidMesh = null;
-    }
-    o.hum = null; o.orient = null;
+    if (o.solidMesh) { this._dropSolid(this._tearing || this.cur, o.solidMesh); o.solidMesh = null; }
+    if (o.colliders) { for (const m of o.colliders) this._dropSolid(this._tearing || this.cur, m); o.colliders = null; }
+    o.hum?.dispose?.(); o.hum = null; o.orient = null;
     for (const child of [...o.holder.children]) {
       o.holder.remove(child);
       child.traverse?.((n) => {
         if (n.material && !n.userData.sharedMat) { n.material.map?.dispose(); n.material.dispose(); }
+        if (n.userData.ownGeo) n.geometry.dispose();
       });
     }
     o.mesh = null; o.label = null;
@@ -810,21 +918,36 @@ export class Minigames {
     let height = size[1];
     let obj;
     if (p.shape === 'humanoid') {
-      const h = buildHumanoid(p);
+      const h = buildFigure({ color: p.color || '#8b2f2f', size: clamp(Array.isArray(p.size) ? p.size[1] : finite(p.size) ? p.size : 1.8, 0.3, 14), gear: p.gear || {}, seed: o.id });
       h.root.traverse((n) => { if (n.isMesh) n.userData.sharedMat = true; });
-      o.hum = h;
+      o.hum = h; o.lastFlash = p.flash || 0;
       o.holder.add(h.root);
       o.mesh = null;
       if (p.label) {
         const s = textSprite(p.label, { height: 0.3 });
-        s.position.y = 2.45 * h.root.scale.y;
+        s.position.y = h.height + 0.55;
         o.holder.add(s);
         o.label = s;
       }
       this._placeHolder(o);
       return;
     }
-    if (p.shape === 'text') {
+    if (p.shape === 'parts') {
+      obj = partsGroup(p.parts || []);
+      obj.scale.set(size[0], size[1], size[2]);
+      let top = 0;
+      for (const it of p.parts || []) top = Math.max(top, it.p[1] + it.size[1] / 2);
+      height = top * size[1] * 2;
+      if (p.solid && this.cur) {
+        o.colliders = [];
+        for (const it of p.parts || []) {
+          const m = new THREE.Mesh(base(it.shape), PROXY_MAT);
+          m.position.set(...it.p); if (it.rot) m.rotation.set(it.rot[0], it.rot[1], it.rot[2], 'YXZ'); m.scale.set(...it.size);
+          m.visible = false; m.userData.sharedMat = true;
+          obj.add(m); o.colliders.push(m); this._addSolid(this.cur, m);
+        }
+      }
+    } else if (p.shape === 'text') {
       obj = textSprite(p.text || p.label || '', { height: size[1], color: p.color || '#ffffff' });
       obj.material.opacity = p.opacity ?? 1;
     } else {
@@ -846,12 +969,7 @@ export class Minigames {
     orient.add(obj);
     wrap.add(orient);
     o.orient = orient;
-    if (p.solid && obj.isMesh && this.cur) {
-      o.solidMesh = obj;
-      this.cur.solids.add(obj);
-      const arr = this.world.collisionMeshes;
-      if (Array.isArray(arr) && !arr.includes(obj)) arr.push(obj);
-    }
+    if (p.solid && obj.isMesh && this.cur) { o.solidMesh = obj; this._addSolid(this.cur, obj); }
     o.holder.add(wrap);
     o.mesh = wrap;
     if (p.label && p.shape !== 'text') {
@@ -876,7 +994,7 @@ export class Minigames {
     const c = this.cur;
     if (!c || !c.ready || c.panel.visible || e.repeat || isTyping()) return;
     if (!this.dom.menu.classList.contains('hidden')) return;
-    this._post({ type: 'key', code: e.code, key: e.key, down: e.type === 'keydown' });
+    this._post({ type: 'key', code: e.code, key: e.key, down: e.type === 'keydown', cam: this._cam() });
   }
 
   // ================= DOM =================
@@ -939,7 +1057,8 @@ export class Minigames {
     const chipTitle = el('span', 'mg-hud-title', '');
     const chipPanel = button('▣', 'icon', 'Show / hide the minigame panel', () => this._setPanelVisible(!(this.cur?.panel.visible)));
     const chipLeave = button('Leave', '', 'Leave this minigame', () => this.leave());
-    chipHead.append(chipTitle, chipPanel, chipLeave);
+    const chipSound = button(this.sound.on ? '🔊' : '🔇', 'icon', 'Game sound on / off', () => { this.sound.setOn(!this.sound.on); chipSound.textContent = this.sound.on ? '🔊' : '🔇'; });
+    chipHead.append(chipTitle, chipSound, chipPanel, chipLeave);
     const score = el('table', 'mg-score hidden');
     chip.append(chipHead, score);
     hud.appendChild(chip);
@@ -1039,39 +1158,53 @@ export class Minigames {
     this._applyPanel();
   }
 
-  // v2: native HUD (bars + text) drawn by the game, so world games can show health without a panel.
+  // Native HUD drawn by the game, so world games can show health, ammo, objectives and bosses without a panel.
   _hud(spec) {
     if (!this.hudEl) {
       this.hudEl = el('div', 'mg-nhud hidden');
       this.hudBig = el('div', 'mg-nhud-big hidden');
-      (document.getElementById('hud') || document.body).append(this.hudEl, this.hudBig);
+      this.hudTop = el('div', 'mg-top hidden');
+      this.hudPrompt = el('div', 'mg-prompt hidden');
+      (document.getElementById('hud') || document.body).append(this.hudEl, this.hudBig, this.hudTop, this.hudPrompt);
     }
+    const key = spec ? JSON.stringify(spec) : '';
+    if (key === this._hudKey) return;
+    this._hudKey = key;
     const h = this.hudEl;
-    if (!spec || typeof spec !== 'object') { h.classList.add('hidden'); this.hudBig.classList.add('hidden'); return; }
+    if (!spec || typeof spec !== 'object') { for (const e of [h, this.hudBig, this.hudTop, this.hudPrompt]) e.classList.add('hidden'); return; }
+    const track = (b, d) => {
+      const max = finite(b.max) && b.max > 0 ? b.max : 100, val = finite(b.value) ? clamp(b.value, 0, max) : 0;
+      const t = el('div', 'mg-bar-track'), f = el('div', 'mg-bar-fill');
+      f.style.width = (100 * val / max).toFixed(1) + '%'; f.style.background = hex(b.color, d);
+      t.append(f);
+      return [t, val];
+    };
     h.replaceChildren();
-    const bars = Array.isArray(spec.bars) ? spec.bars.slice(0, 6) : [];
-    for (const b of bars) {
+    const mid = el('div', 'mg-nhud-mid');
+    for (const b of (Array.isArray(spec.bars) ? spec.bars : []).slice(0, 6)) {
       if (!b || typeof b !== 'object') continue;
-      const max = finite(b.max) && b.max > 0 ? b.max : 100;
-      const val = finite(b.value) ? clamp(b.value, 0, max) : 0;
-      const row = el('div', 'mg-bar');
-      const lab = el('span', 'mg-bar-label', cleanStr(b.label, 20));
-      const track = el('div', 'mg-bar-track');
-      const fill = el('div', 'mg-bar-fill');
-      fill.style.width = (100 * val / max).toFixed(1) + '%';
-      const col = typeof b.color === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(b.color) ? b.color : '#4fa3ff';
-      fill.style.background = col;
-      track.append(fill);
-      row.append(lab, track, el('span', 'mg-bar-val', `${Math.round(val)}`));
-      h.append(row);
+      const row = el('div', 'mg-bar'), [t, val] = track(b, '#4fa3ff');
+      row.append(el('span', 'mg-bar-label', cleanStr(b.label, 20)), t, el('span', 'mg-bar-val', `${Math.round(val)}`));
+      mid.append(row);
     }
-    if (spec.text) h.append(el('div', 'mg-nhud-text', cleanStr(spec.text, 160)));
+    const card = (c) => { const e = el('div', 'mg-card'); e.append(el('strong', null, cleanStr(c.big, 12)), el('span', null, cleanStr(c.small, 28))); return e; };
+    const row = el('div', 'mg-nhud-row');
+    if (spec.left && typeof spec.left === 'object') row.append(card(spec.left));
+    if (mid.children.length) row.append(mid);
+    if (spec.right && typeof spec.right === 'object') row.append(card(spec.right));
+    if (row.children.length) h.append(row);
+    if (spec.text) h.append(el('div', 'mg-nhud-text', cleanStr(spec.text, 200)));
     h.classList.toggle('hidden', !h.children.length);
+    this.hudTop.replaceChildren();
+    if (spec.objective) this.hudTop.append(el('div', 'mg-top-obj', cleanStr(spec.objective, 140)));
+    if (spec.boss && typeof spec.boss === 'object') { const b = el('div', 'mg-boss'); b.append(el('div', 'mg-boss-name', cleanStr(spec.boss.name, 50)), track(spec.boss, '#d6352b')[0]); this.hudTop.append(b); }
+    this.hudTop.classList.toggle('hidden', !this.hudTop.children.length);
+    this.hudPrompt.textContent = cleanStr(spec.prompt, 90);
+    this.hudPrompt.classList.toggle('hidden', !spec.prompt);
     const big = spec.big ? cleanStr(spec.big, 60) : '';
-    this.hudBig.textContent = big;
+    if (this.hudBig.textContent !== big) this.hudBig.textContent = big;
     this.hudBig.classList.toggle('hidden', !big);
-    if (spec.bigColor && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(spec.bigColor)) this.hudBig.style.color = spec.bigColor;
-    else this.hudBig.style.color = '';
+    this.hudBig.style.color = hex(spec.bigColor, '');
   }
 
   _setPanelVisible(v) {
@@ -1085,6 +1218,7 @@ export class Minigames {
   _applyPanel() {
     const c = this.cur;
     const p = this.dom.panel;
+    document.body.classList.toggle('mg-playing', !!(c && c.iframe && !c.panel.visible));
     if (!c || !c.iframe) { p.classList.add('hidden'); return; }
     p.classList.remove('hidden');
     const pnl = c.panel;

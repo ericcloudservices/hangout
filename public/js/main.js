@@ -6,7 +6,10 @@ import { Voice } from './voice.js';
 import { Net } from './net.js';
 import { Controls } from './controls.js';
 import { UI, fetchAssets } from './ui.js';
+import { SkinPicker, skinLabel } from './skinpicker.js';
+import { initEmotes } from './emotes.js';
 import { Minigames } from './minigames.js';
+import { initGates } from './gates.js';
 import { initShare } from './share.js';
 
 // ---------- constants ----------
@@ -71,6 +74,7 @@ const ui = new UI({
   onMicToggle: () => micToggle(),
   onMicMute: () => micMuteKey(),
   onMicDevice: (id) => micDevice(id),
+  getMe: () => me,
   onUseAvatar: (url) => useAvatar(url),
   onSetMap: (url) => {
     if (!net.send({ t: 'setMap', url: url || null })) ui.toast('Not connected', 'warn');
@@ -108,7 +112,9 @@ const net = new Net();
 
 // ---------- minigames (separate, sandboxed web pages; see docs/MINIGAMES.md) ----------
 // Movement modifiers a minigame may set (SDK v2: game.setMove / game.dash).
-const moveMods = { speed: 1, frozen: false, jump: true, dash: null };
+const moveMods = { speed: 1, frozen: false, jump: true, jumpPower: 1, dash: null };
+let camMode = null;            // SDK v3 game.setCamera: { mode, side, up, dist, fov }
+const BASE_FOV = 70;
 const minigames = new Minigames({
   scene, net, ui, world, camera, canvas: renderer.domElement,
   getMe: () => ({ id: me.id, name: me.name, color: me.color, p: [round2(me.pos.x), round2(me.pos.y), round2(me.pos.z)], r: me.facing, object3D: localAvatar?.object3D || null }),
@@ -123,9 +129,16 @@ const minigames = new Minigames({
   movement: {
     dash: (dx, dz, distance, duration) => { moveMods.dash = { dx, dz, v: distance / duration, dur: duration, t: 0 }; },
     set: (mods) => Object.assign(moveMods, mods),
-    reset: () => Object.assign(moveMods, { speed: 1, frozen: false, jump: true, dash: null }),
+    reset: () => Object.assign(moveMods, { speed: 1, frozen: false, jump: true, jumpPower: 1, dash: null }),
   },
   respawn: () => respawn(),
+  setCameraMode: (spec) => {
+    camMode = spec;
+    controls.gameCamera = !!spec;
+    if (localAvatar?.nameTag) localAvatar.nameTag.visible = !spec;   // your own name would sit in front of the crosshair
+    const fov = spec ? spec.fov : BASE_FOV;
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  },
   avatarOf: (id) => (id === me.id ? localAvatar : remotes.get(String(id))?.avatar) || null,
   teleport: (p, yaw) => {
     me.pos.set(p[0], p[1], p[2]);
@@ -194,8 +207,10 @@ net.on('state', (msg) => {
   const r = remotes.get(String(msg.id));
   if (!r || !Array.isArray(msg.p)) return;
   r.peer.p = msg.p; r.peer.r = msg.r; r.peer.m = msg.m;
-  safe(() => r.avatar.setTarget(msg.p, +msg.r || 0, !!msg.m));
+  safe(() => r.avatar.setTarget(msg.p, +msg.r || 0, !!msg.m, { air: msg.a, pitch: msg.h }));
 });
+
+net.on('emote', (msg) => { const r = remotes.get(String(msg.id)); if (r) safe(() => r.avatar.playEmote(msg.e)); });
 
 net.on('talk', (msg) => {
   const id = String(msg.id);
@@ -260,6 +275,7 @@ function addRemote(peer) {
   safe(() => avatar.setPose(p, +peer.r || 0, false));
   safe(() => avatar.setTarget(p, +peer.r || 0, !!peer.m));
   if (peer.avatar) setAvatarModel(avatar, peer.avatar);
+  if (peer.e) safe(() => avatar.playEmote(peer.e));
   remotes.set(id, { avatar, peer: { ...peer, id } });
   ui.upsertPlayer({ ...peer, id });
   safe(() => voice?.addPeer(id));
@@ -298,21 +314,22 @@ function useAvatar(url) {
   lsSet(LS.avatar, url);
   if (localAvatar && localAvatar._url !== url) setAvatarModel(localAvatar, url);
   net.send({ t: 'profile', avatar: url });
-  ui.toast(url ? 'Avatar changed' : 'Default avatar', 'info', 1500);
+  ui.toast(`New look: ${skinLabel(url)}`, 'info', 1500);
 }
 
-let lastState = { p: null, r: null, m: null, at: 0 };
+let lastState = { p: null, r: null, m: null, a: null, h: null, at: 0 };
 function sendState(force = false) {
   if (!welcomed || !net.connected) return;
   const p = [round2(me.pos.x), round2(me.pos.y), round2(me.pos.z)];
   const r = Math.round(me.facing * 1000) / 1000;
   const m = me.moving ? 1 : 0;
+  const a = me.onGround ? 0 : 1, h = Math.round(controls.pitch * 20) / 20;   // in the air, looking up or down
   const now = performance.now();
   const same = lastState.p && lastState.p[0] === p[0] && lastState.p[1] === p[1] && lastState.p[2] === p[2] &&
-    lastState.r === r && lastState.m === m;
+    lastState.r === r && lastState.m === m && lastState.a === a && lastState.h === h;
   if (!force && same && now - lastState.at < 1000) return;
-  net.send({ t: 'state', p, r, m });
-  lastState = { p, r, m, at: now };
+  net.send({ t: 'state', p, r, m, a, h });
+  lastState = { p, r, m, a, h, at: now };
 }
 
 let lastTalkSent = 0;
@@ -443,14 +460,10 @@ joinMic.checked = lsGet(LS.mic, '1') !== '0';
 if (insecure) joinNote.textContent = `Microphones only work over HTTPS. For voice, open ${httpsUrl}`;
 setTimeout(() => joinName.focus(), 50);
 
-fetchAssets().then(({ avatars }) => {
-  for (const a of avatars) {
-    if (!a || !a.url) continue;
-    joinAvatar.appendChild(new Option(a.name || a.url.split('/').pop(), a.url));
-  }
-  if (me.avatar && [...joinAvatar.options].some((o) => o.value === me.avatar)) joinAvatar.value = me.avatar;
-  else joinAvatar.value = '';
-});
+// The cards of the picker drive the (hidden) select.
+const joinSkins = new SkinPicker(document.getElementById('join-skins'), { value: me.avatar, color: joinColor.value, select: joinAvatar });
+joinColor.addEventListener('input', () => joinSkins.setColor(joinColor.value));
+fetchAssets().then(({ avatars }) => joinSkins.setUploads(avatars));
 
 document.getElementById('join-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -459,7 +472,7 @@ document.getElementById('join-form').addEventListener('submit', async (e) => {
   document.getElementById('join-btn').disabled = true;
   me.name = joinName.value.trim().slice(0, 24);
   me.color = joinColor.value;
-  me.avatar = joinAvatar.value || null;
+  me.avatar = joinSkins.value;
   lsSet(LS.name, me.name); lsSet(LS.color, me.color); lsSet(LS.avatar, me.avatar);
   lsSet(LS.mic, joinMic.checked ? '1' : '0');
 
@@ -479,6 +492,7 @@ document.getElementById('join-form').addEventListener('submit', async (e) => {
   }
   respawn();
   ui.showHUD();
+  joinSkins.close();
   refreshMicUI();
   net.connect();
   renderer.domElement.focus();
@@ -488,6 +502,10 @@ document.getElementById('join-form').addEventListener('submit', async (e) => {
   refreshDevices();
   setTimeout(() => ui.toast('Press H for controls', 'info', 3000), 800);
 });
+
+// ---------- emotes (B, 1 to 8) ----------
+const emotes = initEmotes({ net, getAvatar: () => localAvatar, canUse: () => joined && !minigames.cur, onDone: () => renderer.domElement.focus() });
+const updateGates = initGates({ world, minigames, getPos: () => me.pos, canUse: () => joined && !ui.isModalOpen() });   // lobby gates start minigames
 
 const voiceReady = setupVoice();
 const initialMapLoad = loadMap(null).then(() => { if (!localAvatar) respawn(); });
@@ -614,7 +632,7 @@ function updateMovement(dt) {
   // Jump + gravity + ground snap
   const wantJump = (controls.consumeJump() || xrJump) && !typing && moveMods.jump && !moveMods.frozen;
   xrJump = false;
-  if (wantJump && me.onGround) { me.velY = JUMP_V; me.onGround = false; }
+  if (wantJump && me.onGround) { me.velY = JUMP_V * moveMods.jumpPower; me.onGround = false; }
   const prevY = me.pos.y;
   const wasGround = me.onGround;
   me.velY += GRAVITY * dt;
@@ -629,6 +647,8 @@ function updateMovement(dt) {
   } else {
     me.onGround = false;
   }
+  // Launch pads and bouncy mushrooms of the lobby map.
+  if (me.onGround && !moveMods.frozen) { const up = world.boostAt?.(me.pos); if (up) { me.velY = up; me.onGround = false; } }
 
   if (me.pos.y < -30) {
     respawn();
@@ -660,7 +680,8 @@ function updateCamera(dt) {
   }
   _target.set(me.pos.x, me.pos.y + 1.5, me.pos.z);
   _look.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-  let want = controls.zoom;
+  if (camMode?.mode === 'shoulder') { updateShoulderCamera(dt, yaw, pitch); return; }
+  let want = camMode ? camMode.dist * (controls.zoom / 4) : controls.zoom;
   // Simple camera collision: pull in if something is between the head and the camera.
   const meshes = world.collisionMeshes;
   if (Array.isArray(meshes) && meshes.length) {
@@ -680,16 +701,51 @@ function updateCamera(dt) {
   camera.lookAt(_target);
 }
 
+// Over-the-shoulder camera for shooting games: the center of the screen is exactly where the player looks.
+const _right = new THREE.Vector3();
+function clearDistance(from, dir, dist, pad) {
+  const meshes = world.collisionMeshes;
+  if (!Array.isArray(meshes) || !meshes.length) return dist;
+  camRay.set(from, dir); camRay.near = 0; camRay.far = dist + pad;
+  try {
+    const hits = camRay.intersectObjects(meshes, false);
+    if (hits.length) return Math.max(0, Math.min(dist, hits[0].distance - pad));
+  } catch {}
+  return dist;
+}
+let shoulder = 0.6;
+function updateShoulderCamera(dt, yaw, pitch) {
+  _target.y += camMode.up;
+  const side = camMode.side, s = Math.sign(side) || 1;
+  _right.set(Math.cos(yaw) * s, 0, -Math.sin(yaw) * s);
+  const sideFree = clearDistance(_target, _right, Math.abs(side), 0.22);
+  shoulder = sideFree < shoulder ? sideFree : shoulder + (sideFree - shoulder) * Math.min(1, dt * 6);
+  _target.addScaledVector(_right, shoulder);
+  const want = Math.max(0.35, clearDistance(_target, _right.copy(_look).negate(), camMode.dist * clamp(controls.zoom / 4, 0.6, 1.6), 0.25));
+  camDist = want < camDist ? want : camDist + (want - camDist) * Math.min(1, dt * 5);
+  camera.position.copy(_target).addScaledVector(_look, -camDist);
+  camera.rotation.set(pitch, yaw, 0, 'YXZ');
+}
+function applyShake() {
+  const k = minigames.shake;
+  if (!(k > 0.01) || isXR()) return;
+  const t = performance.now() / 1000, a = k * k * 0.05 + k * 0.012;
+  camera.rotateZ(Math.sin(t * 61) * a);
+  camera.position.x += Math.sin(t * 73) * a * 1.5; camera.position.y += Math.sin(t * 89 + 1) * a * 1.5;
+}
+
 let idleT = 0;
 function updateIdleCamera(dt) {
   idleT += dt * 0.08;
+  const v = world.getIntroCamera ? safe(() => world.getIntroCamera(idleT / 0.08)) : null;   // seconds since the page opened
+  if (v && Array.isArray(v.p) && Array.isArray(v.look)) { camera.position.fromArray(v.p); camera.lookAt(v.look[0], v.look[1], v.look[2]); return; }
   camera.position.set(Math.sin(idleT) * 14, 6, Math.cos(idleT) * 14);
   camera.lookAt(0, 1, 0);
 }
 
 // ---------- main loop ----------
 let netAcc = 0, volAcc = 0;
-function frame() {
+function frame(render = true) {
   const now = performance.now();
   const dt = Math.min((now - lastFrameT) / 1000, 0.1);
   lastFrameT = now;
@@ -697,7 +753,7 @@ function frame() {
   if (joined && localAvatar) {
     if (!isXR() && !isTyping()) controls.update(dt);
     if (mapReady) updateMovement(dt);
-    safe(() => localAvatar.setPose(me.pos, me.facing, me.moving && me.onGround));
+    safe(() => localAvatar.setPose(me.pos, me.facing, me.moving && me.onGround, { air: !me.onGround, pitch: controls.pitch }));
     const level = voice ? (safe(() => voice.getLocalLevel()) || 0) : 0;
     safe(() => localAvatar.setMouth(level));
     if (me.id) ui.setTalking(me.id, level);
@@ -727,10 +783,29 @@ function frame() {
     }
   }
 
+  safe(() => world.focus?.(joined ? me.pos.x : 0, joined ? me.pos.y : 0, joined ? me.pos.z : 0));
+  safe(() => world.update?.(dt, camera, worldPlayers()));
   safe(() => minigames.update(dt));
+  safe(updateGates);
+  if (!render) return;
+  safe(applyShake);
   renderer.render(scene, camera);
 }
-renderer.setAnimationLoop(frame);
+const _wp = [];
+function worldPlayers() {
+  _wp.length = 0;
+  if (joined) _wp.push({ p: [me.pos.x, me.pos.y, me.pos.z] });
+  for (const r of remotes.values()) { const o = r.avatar.object3D.position; _wp.push({ p: [o.x, o.y, o.z] }); }
+  return _wp;
+}
+renderer.setAnimationLoop(() => frame(true));
+
+// Browsers stop animation frames in background tabs. If this player hosts a minigame, everybody else's
+// enemies would freeze, so keep the simulation (not the drawing) going from a worker timer while hidden.
+try {
+  const ticker = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 50);'], { type: 'text/javascript' })));
+  ticker.onmessage = () => { if (document.hidden && joined && performance.now() - lastFrameT > 40) frame(false); };
+} catch (err) { console.warn('[main] background ticker unavailable', err); }
 
 // ---------- misc ----------
 window.addEventListener('resize', () => {
@@ -748,4 +823,4 @@ function safe(fn) {
 }
 
 // Debug handle for the console.
-window.hangout = { scene, camera, renderer, world, me, remotes, net, get voice() { return voice; } };
+window.hangout = { scene, camera, renderer, world, me, remotes, net, emotes, get voice() { return voice; }, get avatar() { return localAvatar; } };

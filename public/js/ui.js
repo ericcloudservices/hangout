@@ -1,6 +1,8 @@
 // ui.js — HUD: player list, chat, mic button, upload panel, help, status, toasts.
 // All user-provided text goes through textContent (never innerHTML).
 
+import { SkinPicker } from './skinpicker.js';
+
 const $ = (id) => document.getElementById(id);
 
 function el(tag, cls, text) {
@@ -27,7 +29,7 @@ export async function fetchAssets() {
 
 export class UI {
   /**
-   * handlers: onChat(text), onMicToggle(), onMicDevice(deviceId), onUseAvatar(url|null),
+   * handlers: getMe() -> { avatar, color }, onChat(text), onMicToggle(), onMicDevice(deviceId), onUseAvatar(url|null),
    * onSetMap(url|null), onToggleView(), onToggleHelp()
    */
   constructor(handlers = {}) {
@@ -325,7 +327,7 @@ export class UI {
       } else {
         const b = el('button', 'btn primary', 'Use as my avatar');
         b.type = 'button';
-        b.addEventListener('click', () => this.h.onUseAvatar?.(res.url));
+        b.addEventListener('click', () => { this.h.onUseAvatar?.(res.url); this.skins?.setValue(res.url); });
         actions.appendChild(b);
       }
       actions.classList.remove('hidden');
@@ -352,7 +354,11 @@ export class UI {
       add(defaultLabel, null);
       items.forEach((a) => { if (a && a.url) add(a.name || a.url.split('/').pop(), a.url); });
     };
-    fill($('list-avatars'), avatars, 'Default avatar', (u) => this.h.onUseAvatar?.(u));
+    const me = this.h.getMe?.() || {};
+    this.skins = this.skins || new SkinPicker($('list-avatars'), { value: me.avatar, color: me.color, onPick: (u) => this.h.onUseAvatar?.(u) });
+    this.skins.setColor(me.color);
+    this.skins.value = me.avatar || null;
+    this.skins.setUploads(avatars);
     fill($('list-maps'), maps, 'Default map', (u) => this.h.onSetMap?.(u));
     return { avatars, maps };
   }

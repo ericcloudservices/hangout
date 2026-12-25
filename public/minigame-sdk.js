@@ -55,7 +55,7 @@
     isHost: false,
     players: [],
     state: {},
-    sdkVersion: 2,
+    sdkVersion: 3,
 
     on: function (event, fn) {
       if (typeof fn !== 'function') return game;
@@ -86,7 +86,24 @@
     /** v2: native HUD drawn by the game: { bars:[{label, value, max, color}], text, big } or null to hide. */
     hud: function (spec) { post('hud', { spec: spec ? JSON.parse(JSON.stringify(spec)) : null }); },
     end: function () { post('end'); },
+    // ---- v3 (see docs/MINIGAMES.md) ----
+    /** Sky, fog, sun, ambient light and weather of the whole scene; null = the hangout's own look. */
+    env: function (spec) { post('env', { spec: spec || null }); },
+    /** Visual effects on THIS screen: fx(kind, opts) or fx([[kind, opts], ...]). */
+    fx: function (kind, opts) { post('fx', { list: Array.isArray(kind) ? kind : [[String(kind), copyProps(opts)]] }); },
+    /** Synthesized sound; opts { p: [x,y,z], vol, rate }. */
+    sound: function (name, opts) { post('sound', { name: String(name), opts: copyProps(opts) }); },
+    /** Looping music mood or null. */
+    music: function (mood) { post('music', { mood: mood || null }); },
+    /** Crosshair (always the exact center), hit marker, blood on the screen edge, flash, shake. */
+    screen: function (opts) { post('screen', { opts: copyProps(opts) }); },
+    /** { mode: 'shoulder' | 'chase', side, up, dist, fov } or null. */
+    setCamera: function (spec) { post('setCamera', { spec: spec || null }); },
+    /** Outfit over a player's avatar on THIS screen, or null to take it off. */
+    wear: function (playerId, spec) { post('wear', { playerId: String(playerId), spec: spec || null }); },
     world: {
+      /** v3: many static pieces merged into a few draw calls; same id again replaces them, world.remove(id) removes them. */
+      build: function (id, items) { post('world.build', { id: String(id), items: items || [] }); },
       add: function (id, props) { post('world.add', { id: String(id), props: copyProps(props) }); },
       update: function (id, props) { post('world.update', { id: String(id), props: copyProps(props) }); },
       remove: function (id) { post('world.remove', { id: String(id) }); },
@@ -145,8 +162,8 @@
         else game.state[m.key] = m.value;
         emit('state', m.key, m.value, m.from);
         break;
-      case 'tick': emit('tick', { me: m.me, players: m.players || [] }); break;
-      case 'key': emit('key', { code: m.code, key: m.key, down: !!m.down }); break;
+      case 'tick': emit('tick', { me: m.me, players: m.players || [], cam: m.cam || null }); break;
+      case 'key': emit('key', { code: m.code, key: m.key, down: !!m.down, cam: m.cam || null }); break;
       case 'panel': emit('panel', { visible: !!m.visible }); break;
       case 'end': emit('end'); break;
       case 'reply': {
@@ -159,7 +176,7 @@
   });
 
   window.Hangout = {
-    version: 2,
+    version: 3,
     /** Resolves with the game object once the game has sent `init`. */
     ready: function () {
       if (initialized) return Promise.resolve(game);
@@ -170,15 +187,16 @@
     on: game.on, off: game.off, send: game.send, setState: game.setState, teleport: game.teleport,
     setPanel: game.setPanel, toast: game.toast, scoreboard: game.scoreboard, leave: game.leave, end: game.end,
     world: game.world, dash: game.dash, setMove: game.setMove, setTickRate: game.setTickRate, hud: game.hud, anim: game.anim,
+    env: game.env, fx: game.fx, sound: game.sound, music: game.music, screen: game.screen, setCamera: game.setCamera, wear: game.wear,
   };
 
   if (inGame) {
-    post('hello', { sdkVersion: 1 });
+    post('hello', { sdkVersion: 3 });
     // In case the first hello raced the game's listener, ask again a few times until init arrives.
     var tries = 0;
     var helloTimer = setInterval(function () {
       if (initialized || ++tries > 10) { clearInterval(helloTimer); return; }
-      post('hello', { sdkVersion: 1 });
+      post('hello', { sdkVersion: 3 });
     }, 700);
   } else {
     console.info('[Hangout] Not running inside Hangout: Hangout.ready() will wait until the page is opened from the game.');

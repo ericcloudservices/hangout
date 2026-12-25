@@ -1,22 +1,31 @@
-// Hangout — the world: lights, sky, fog, the default plaza map, uploaded maps and collision queries.
+// Hangout — the world: sky, sun, fog, shadows, the default map (lobby.js), uploaded maps and collision queries.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadGLTF } from './assets.js';
+import { Lobby, SPAWN } from './lobby.js';
+import { IS_MOBILE, U, makeNoise } from './lobbykit.js';
 
-const IS_MOBILE = typeof navigator !== 'undefined' && /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-
-const SKY_TOP = new THREE.Color('#3a8ce0');
-const SKY_HORIZON = new THREE.Color('#cfe6fb');
-const SKY_BOTTOM = new THREE.Color('#e6eef3');
+// How the lobby looks: dusk, a low warm sun behind the player's left shoulder, a big moon in the north.
+// Minigames override any part of this with world.setEnvironment({ sky, glow, stars, fog, sun, ambient, exposure }).
+const LOBBY_ENV = {
+  sky: ['#2a2a72', '#ff9f86', '#b06a9c'], mid: '#9a5fae', glow: '#ffc27a', stars: 0.85, moon: 1, clouds: 1,
+  fog: ['#d98f9e', 70, 430],
+  sun: { color: '#ffc793', intensity: 2.75, dir: [-0.62, 0.55, 0.60] },
+  ambient: { sky: '#b3b2ff', ground: '#b98a86', intensity: 1.45 },
+  exposure: 1,
+};
+const MOON_DIR = new THREE.Vector3(0.31, 0.27, -0.93).normalize();
+const SHADOW_R = 34;                                      // half the side of the shadow square around the player
 
 // ---------- reusable query objects (no per-call allocations) ----------
 const _ray = new THREE.Raycaster();
 _ray.firstHitOnly = true; // honored by three-mesh-bvh if ever added; harmless otherwise
+_ray.layers.enableAll();  // layer 1 = colliders that only stop players (the camera looks past them)
 const _hits = [];
 const _origin = new THREE.Vector3();
 const _down = new THREE.Vector3(0, -1, 0);
 const _n = new THREE.Vector3();
 const _nm = new THREE.Matrix3();
+const _v = new THREE.Vector3(), _size = new THREE.Vector2();
 
 function worldNormal(hit, out) {
   if (!hit.face) return out.set(0, 1, 0);
@@ -30,86 +39,156 @@ export class World {
     this.collisionMeshes = [];
     this.mapUrl = null;
     this.mapGroup = null;
+    this.lobby = null;        // the default map; built once and kept while an uploaded map is shown
     this._spawns = [];
-    this._owned = null; // { geometries, materials, textures } for the default map
     this._mapIsGLTF = false;
     this._loadToken = 0;
+    this._env = null;         // a minigame's look, or null
+    this._focus = null;       // where the local player is
+    this._away = false;       // the player has gone up to a minigame's own world
 
     this._setupEnvironment();
     // Build the default map synchronously so collisions work before loadMap() is awaited.
-    this._buildDefaultMap();
+    this._showDefaultMap();
   }
 
   // ---------------- environment ----------------
 
   _setupEnvironment() {
     const scene = this.scene;
-    scene.background = SKY_HORIZON.clone();
-    scene.fog = new THREE.Fog(SKY_HORIZON.clone(), 45, 170);
+    if (!U.uNoise.value) U.uNoise.value = makeNoise();
+    scene.background = new THREE.Color();
+    scene.fog = new THREE.Fog(new THREE.Color(), 45, 170);
 
     const env = new THREE.Group();
     env.name = 'Environment';
 
-    const hemi = new THREE.HemisphereLight(0xdcefff, 0x7a6a55, 1.25);
-    env.add(hemi);
-
-    const sun = new THREE.DirectionalLight(0xfff2dc, 2.4);
-    sun.position.set(22, 40, 14);
-    sun.target.position.set(0, 0, 0);
+    const hemi = this.hemi = new THREE.HemisphereLight(0xffffff, 0xffffff, 1);
+    const sun = this.sun = new THREE.DirectionalLight(0xffffff, 1);
     sun.castShadow = true;
     const sm = IS_MOBILE ? 1024 : 2048;
     sun.shadow.mapSize.set(sm, sm);
     const c = sun.shadow.camera;
-    c.left = -32; c.right = 32; c.top = 32; c.bottom = -32;
-    c.near = 1; c.far = 120;
+    c.left = c.bottom = -SHADOW_R; c.right = c.top = SHADOW_R;
+    c.near = 1; c.far = 170;
     c.updateProjectionMatrix();
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.03;
-    env.add(sun, sun.target);
-    this.sun = sun;
-    this.hemi = hemi;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.05;
+    sun.shadow.radius = 2.2;
+    env.add(hemi, sun, sun.target);
+    this._sunDir = new THREE.Vector3(0, 1, 0);
 
-    // Gradient sky: always centered on the camera and drawn at the far plane (independent of camera.far).
-    const sunDir = sun.position.clone().normalize();
-    const skyMat = new THREE.ShaderMaterial({
-      uniforms: {
-        top: { value: SKY_TOP },
-        horizon: { value: SKY_HORIZON },
-        bottom: { value: SKY_BOTTOM },
-        sunDir: { value: sunDir },
-      },
-      vertexShader: /* glsl */`
-        varying vec3 vDir;
-        void main() {
-          vDir = position;
-          vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
-          gl_Position = p.xyww;
-        }`,
-      fragmentShader: /* glsl */`
-        uniform vec3 top; uniform vec3 horizon; uniform vec3 bottom; uniform vec3 sunDir;
-        varying vec3 vDir;
-        void main() {
-          vec3 d = normalize(vDir);
-          vec3 col = d.y > 0.0 ? mix(horizon, top, pow(d.y, 0.42)) : mix(horizon, bottom, pow(-d.y, 0.5));
-          float s = max(dot(d, normalize(sunDir)), 0.0);
-          col += vec3(1.0, 0.92, 0.75) * (pow(s, 600.0) * 1.5 + pow(s, 12.0) * 0.18);
-          gl_FragColor = vec4(col, 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-    });
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), skyMat);
+    // Sky: always centered on the camera and drawn at the far plane (independent of camera.far).
+    const sky = this.sky = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), skyMaterial());
     sky.name = 'Sky';
     sky.frustumCulled = false;
     sky.renderOrder = -1000;
+    sky.onBeforeRender = (renderer) => { this._renderer = renderer; U.uH.value = renderer.getDrawingBufferSize(_size).y; };
     env.add(sky);
-    this.sky = sky;
 
     scene.add(env);
     this.environment = env;
+    this._applyEnv();
+  }
+
+  /**
+   * A minigame's sky and light, or null for the lobby's own look. Every part is optional:
+   * { sky:[top, horizon, bottom], glow, stars:0..1, fog:[color, near, far], sun:{color, intensity, dir}, ambient:{sky, ground, intensity}, exposure }
+   * While a game's look is on, the lobby map is not drawn or animated (its collision stays), unless the
+   * player is still down in the lobby (games that are played on the plaza keep it).
+   */
+  setEnvironment(spec) {
+    this._env = spec || null;
+    this._away = false;
+    this._applyEnv();
+    this._syncLobby();
+  }
+
+  _applyEnv() {
+    const e = this._env, d = LOBBY_ENV, k = Math.max(0.05, e?.exposure ?? 1);
+    const sky = e?.sky || d.sky, fog = e?.fog || (e?.sky ? [e.sky[1], 45, 170] : d.fog), sun = { ...d.sun, ...(e?.sun || {}) }, amb = { ...d.ambient, ...(e?.ambient || {}) };
+    const u = this.sky.material.uniforms, own = !e?.sky;
+    u.top.value.set(sky[0]); u.horizon.value.set(sky[1]); u.bottom.value.set(sky[2]);
+    if (own) u.mid.value.set(d.mid); else u.mid.value.copy(u.horizon.value).lerp(u.top.value, 0.55);
+    u.glow.value.set(e?.glow || (own ? d.glow : e.sun?.color || '#ffebbf'));
+    u.stars.value = e ? e.stars ?? 0 : d.stars;
+    u.moon.value = own ? d.moon : 0;
+    u.clouds.value = own ? d.clouds : 0.35;
+    u.gain.value = k;
+    this._sunDir.fromArray(sun.dir).normalize();
+    if (!Number.isFinite(this._sunDir.x) || this._sunDir.lengthSq() < 0.5) this._sunDir.set(0, 1, 0);
+    u.sunDir.value.copy(this._sunDir);
+    this.sun.color.set(sun.color); this.sun.intensity = sun.intensity * k;
+    this.hemi.color.set(amb.sky); this.hemi.groundColor.set(amb.ground); this.hemi.intensity = amb.intensity * k;
+    this.scene.background.set(sky[1]);
+    this.scene.fog.color.set(fog[0]); this.scene.fog.near = fog[1]; this.scene.fog.far = Math.max(fog[2], fog[1] + 1);
+    if (!e) {
+      U.uSunDir.value.copy(this._sunDir); U.uMoonDir.value.copy(MOON_DIR); U.uSunCol.value.set(sun.color);
+      U.uSkyTop.value.set(d.mid); U.uSkyHor.value.set(sky[1]);
+    }
+    this.focus(...(this._focus || [0, 0, 0]));
+  }
+
+  /** Keep the sun's shadows around this point (call with the player's position every frame). */
+  focus(x, y, z) {
+    if (!Number.isFinite(x + y + z)) return;
+    const f = this._focus || (this._focus = [0, 0, 0]); f[0] = x; f[1] = y; f[2] = z;
+    // Move in whole shadow pixels, or shadow edges would crawl while walking.
+    const sun = this.sun, cam = sun.shadow.camera, step = (SHADOW_R * 2) / sun.shadow.mapSize.x * 8;
+    _v.set(Math.round(x / step) * step, Math.round(y / step) * step, Math.round(z / step) * step);
+    if (!sun.target.position.equals(_v) || this._lastDir !== this._sunDir.x + this._sunDir.y * 7) {
+      this._lastDir = this._sunDir.x + this._sunDir.y * 7;
+      sun.target.position.copy(_v);
+      sun.position.copy(_v).addScaledVector(this._sunDir, (cam.far - cam.near) * 0.55);
+      sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
+    }
+    if (this._env && !this._away && y > 50) { this._away = true; this._syncLobby(); }
+  }
+
+  /** Draw the lobby map or not. */
+  _syncLobby() {
+    if (!this.lobby) return;
+    const inLobby = !this._env || (this._focus && this._focus[1] < 50 && !this._away);
+    this.lobby.group.visible = !this._mapIsGLTF && !!inLobby;
+  }
+
+  /** Once per frame: animate the map and let it react to players ([{ p:[x,y,z] }, ...]). */
+  update(dt, camera, players = []) {
+    this.time = (this.time || 0) + dt;
+    this.sky.material.uniforms.time.value = this.time;
+    if (IS_MOBILE) { const s = this.sun.shadow; s.autoUpdate = false; if ((this._frame = (this._frame || 0) + 1) & 1) s.needsUpdate = true; }   // phones: shadows at half the frame rate
+    if (this.lobby?.group.visible) this.lobby.update(dt, camera, players);
+  }
+
+  // ---------------- lobby extras (all safe to call at any time) ----------------
+
+  _inLobby() { return !this._mapIsGLTF && this.lobby?.group.visible; }
+
+  /** Upward speed (m/s) if a player standing at p = {x, y, z} is on a launch pad, else 0. */
+  boostAt(p) {
+    if (!this._inLobby()) return 0;
+    for (const b of this.lobby.boosts) if (Math.abs(p.y - b.y) < 0.45 && (p.x - b.x) ** 2 + (p.z - b.z) ** 2 < b.r * b.r) return b.v;
+    return 0;
+  }
+
+  /** The minigame gate a player at p = {x, y, z} stands in: { id: folder in minigames/, title } or null. */
+  portalAt(p) {
+    if (!this._inLobby()) return null;
+    for (const g of this.lobby.portals) if (Math.abs(p.y - g.p[1]) < 2 && (p.x - g.p[0]) ** 2 + (p.z - g.p[2]) ** 2 < g.r * g.r) return g;
+    return null;
+  }
+
+  /**
+   * Slow film-like camera for the join screen. t = seconds since the page opened (any speed is fine).
+   * It glides in over the island and then sways in front of the plaza. The subject sits right of center on wide
+   * screens (the join card is on the left) and in the upper half on tall ones (the card is at the bottom).
+   */
+  getIntroCamera(t) {
+    const k = 1 - Math.pow(1 - Math.min(1, Math.max(0, t) / 11), 3), mix = (a, b) => a + (b - a) * k;
+    const s = Math.sin(t * 0.052 - 0.5), c = Math.sin(t * 0.037 + 0.4), aspect = typeof innerWidth === 'number' && innerHeight ? innerWidth / innerHeight : 1.6;
+    const wide = Math.min(1, Math.max(0, (aspect - 0.8) / 0.7)), tall = 1 - wide, back = tall * 6;
+    const p = [mix(-19, -1.6 + s * 4.6), mix(17, 5.1 + c * 1.3 + tall * 2.2), mix(37, 20.6 + c * 1.6 + back)];
+    return { p, look: [mix(-2, 1.6 + s * 1.2) - wide * 11, mix(2, 6.3) - tall * 9.5, -20] };
   }
 
   // ---------------- maps ----------------
@@ -117,14 +196,14 @@ export class World {
   async loadMap(url) {
     const token = ++this._loadToken;
     if (!url) {
-      this._buildDefaultMap();
+      this._showDefaultMap();
       return;
     }
     let loaded;
     try {
       loaded = await loadGLTF(url, { cache: false }); // maps are big: load fresh, own and free everything
     } catch (err) {
-      if (token === this._loadToken) this._buildDefaultMap();
+      if (token === this._loadToken) this._showDefaultMap();
       throw err;
     }
     if (token !== this._loadToken) { disposeTree(loaded.scene); return; } // a newer loadMap won
@@ -137,6 +216,7 @@ export class World {
     this.mapUrl = url;
     this._mapIsGLTF = true;
     this._indexMap(root);
+    this._syncLobby();
   }
 
   _indexMap(root) {
@@ -186,12 +266,6 @@ export class World {
       this.scene.remove(this.mapGroup);
       if (this._mapIsGLTF) disposeTree(this.mapGroup);
     }
-    if (this._owned) {
-      for (const g of this._owned.geometries) g.dispose();
-      for (const m of this._owned.materials) m.dispose();
-      for (const t of this._owned.textures) t.dispose();
-    }
-    this._owned = null;
     this.mapGroup = null;
     this.mapUrl = null;
     this._mapIsGLTF = false;
@@ -199,189 +273,15 @@ export class World {
     this._spawns = [];
   }
 
-  _buildDefaultMap() {
+  _showDefaultMap() {
+    if (this.lobby && this.mapGroup === this.lobby.group) return;   // already there
     this._clearMap();
-    const owned = { geometries: [], materials: [], textures: [] };
-    const group = new THREE.Group();
-    group.name = 'DefaultMap';
-
-    // --- ground with procedural checker ---
-    const tex = makeCheckerTexture();
-    tex.repeat.set(40, 40); // 1 m cells over 80 m
-    const plazaTex = tex.clone();
-    plazaTex.repeat.set(14, 14); // 28 m disc → 1 m cells
-    plazaTex.needsUpdate = true;
-    owned.textures.push(tex, plazaTex);
-
-    const groundGeo = new THREE.PlaneGeometry(80, 80);
-    groundGeo.rotateX(-Math.PI / 2);
-    const groundMat = new THREE.MeshStandardMaterial({ map: tex, color: 0x9ccc84, roughness: 0.95 });
-    const ground = new THREE.Mesh(groundGeo, groundMat);
-    ground.name = 'Ground';
-    ground.receiveShadow = true;
-    group.add(ground);
-
-    const plazaGeo = new THREE.CircleGeometry(14, 48);
-    plazaGeo.rotateX(-Math.PI / 2);
-    plazaGeo.translate(0, 0.01, 0);
-    const plazaMat = new THREE.MeshStandardMaterial({ map: plazaTex, color: 0xeadfcb, roughness: 0.9 });
-    const plaza = new THREE.Mesh(plazaGeo, plazaMat);
-    plaza.name = 'Plaza';
-    plaza.receiveShadow = true;
-    group.add(plaza);
-
-    // --- props, merged into one vertex-colored mesh ---
-    const parts = [];
-    const tmpColor = new THREE.Color();
-    const add = (geo, color, x, y, z, rx = 0, ry = 0, rz = 0) => {
-      const m = new THREE.Matrix4().compose(
-        new THREE.Vector3(x, y, z),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
-        new THREE.Vector3(1, 1, 1));
-      geo.applyMatrix4(m);
-      tmpColor.set(color);
-      const n = geo.attributes.position.count;
-      const col = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) { col[i * 3] = tmpColor.r; col[i * 3 + 1] = tmpColor.g; col[i * 3 + 2] = tmpColor.b; }
-      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) geo.deleteAttribute(k);
-      parts.push(geo);
-    };
-    const box = (w, h, d, color, x, y, z, ry = 0) => add(new THREE.BoxGeometry(w, h, d), color, x, y, z, 0, ry, 0);
-
-    // Stage (north, -Z) with steps toward the plaza
-    const STAGE = '#c9a27a', STAGE_TOP = '#8a5a3c', STEP = '#d8b48c';
-    box(12, 0.9, 7, STAGE, 0, 0.45, -19.5);
-    box(12.2, 0.06, 7.2, STAGE_TOP, 0, 0.93, -19.5);
-    box(4, 0.675, 0.4, STEP, 0, 0.3375, -15.8);
-    box(4, 0.45, 0.4, STEP, 0, 0.225, -15.4);
-    box(4, 0.225, 0.4, STEP, 0, 0.1125, -15.0);
-    box(12, 4.2, 0.4, '#6d7fa6', 0, 2.1, -23.2); // backdrop
-    box(12.6, 0.4, 0.6, '#4b5a7d', 0, 4.3, -23.2);
-    for (const sx of [-1, 1]) {
-      add(new THREE.CylinderGeometry(0.28, 0.32, 3.6, 12), '#f1ece2', sx * 5.6, 0.96 + 1.8, -16.4);
-    }
-
-    // Fountain at the center (water is visual only)
-    const rimProfile = [
-      new THREE.Vector2(2.25, 0), new THREE.Vector2(2.6, 0), new THREE.Vector2(2.6, 0.45),
-      new THREE.Vector2(2.25, 0.45), new THREE.Vector2(2.25, 0),
-    ];
-    add(new THREE.LatheGeometry(rimProfile, 32), '#d9d4cb', 0, 0, 0);
-    add(new THREE.CylinderGeometry(0.3, 0.42, 1.3, 12), '#cfc8bc', 0, 0.65, 0);
-    add(new THREE.CylinderGeometry(0.9, 0.35, 0.3, 16), '#d9d4cb', 0, 1.4, 0);
-    add(new THREE.SphereGeometry(0.22, 12, 8), '#e6e0d6', 0, 1.7, 0);
-
-    // Benches around the fountain
-    for (let i = 0; i < 4; i++) {
-      const a = Math.PI / 4 + i * Math.PI / 2;
-      const x = Math.sin(a) * 6, z = Math.cos(a) * 6;
-      box(2.2, 0.12, 0.6, '#9a6b47', x, 0.48, z, a);
-      box(0.15, 0.42, 0.5, '#5b5b62', x + Math.cos(a) * 0.9, 0.21, z - Math.sin(a) * 0.9, a);
-      box(0.15, 0.42, 0.5, '#5b5b62', x - Math.cos(a) * 0.9, 0.21, z + Math.sin(a) * 0.9, a);
-    }
-
-    // East: platform reached by a ramp (rises toward +X)
-    box(6, 1.5, 6, '#a3b5c9', 18, 0.75, 6);
-    {
-      const run = 6, rise = 1.5, t = 0.2;
-      const ang = Math.atan2(rise, run), len = Math.hypot(run, rise);
-      const g = new THREE.BoxGeometry(len, t, 3);
-      add(g, '#b8c6d6', 12 + Math.sin(ang) * t / 2, rise / 2 - Math.cos(ang) * t / 2, 6, 0, 0, ang);
-    }
-    // West: higher lookout reached by a long ramp (rises toward -Z)
-    box(6, 3, 6, '#c4a6c9', -18, 1.5, -2);
-    {
-      const run = 9, rise = 3, t = 0.25;
-      const ang = Math.atan2(rise, run), len = Math.hypot(run, rise);
-      const g = new THREE.BoxGeometry(3, t, len);
-      add(g, '#d3bdd6', -18, rise / 2 - Math.cos(ang) * t / 2, 5.5 - Math.sin(ang) * t / 2, ang, 0, 0);
-    }
-    // lookout railings
-    box(6, 0.8, 0.15, '#7d6283', -18, 3.4, -4.95);
-    box(0.15, 0.8, 6, '#7d6283', -20.95, 3.4, -2);
-    box(0.15, 0.8, 6, '#7d6283', -15.05, 3.4, -2);
-
-    // Pillars arc around the south side of the plaza
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI * (0.25 + i * 0.1);
-      const x = Math.cos(a) * 15, z = Math.sin(a) * 15;
-      add(new THREE.CylinderGeometry(0.35, 0.4, 3.4, 14), '#efe9df', x, 1.7, z);
-      box(1, 0.3, 1, '#d7cfc2', x, 3.55, z);
-    }
-
-    // Crates
-    const CRATE = '#c28b4e';
-    box(1, 1, 1, CRATE, 8, 0.5, -8, 0.3);
-    box(1, 1, 1, CRATE, 9.1, 0.5, -7.6, 0.1);
-    box(1, 1, 1, '#b07a40', 8.5, 1.5, -7.8, 0.6);
-    box(1.4, 0.7, 1.4, '#7fa0c2', -8, 0.35, -9, 0.2);
-    box(1, 1, 1, CRATE, -26, 0.5, 18, 0.4);
-    box(2, 2, 2, '#e3b25a', 24, 1, -18, 0.5);
-
-    // Low-poly trees
-    const trees = [
-      [-30, -30], [-22, -32], [-33, -18], [30, -30], [33, -20], [22, -33],
-      [-30, 28], [-33, 16], [-20, 32], [30, 30], [33, 18], [20, 32], [-10, 28], [10, 30], [0, 34],
-    ];
-    trees.forEach(([x, z], i) => {
-      const s = 0.85 + ((i * 37) % 10) / 22;
-      add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 1.4 * s, 7), '#7a5136', x, 0.7 * s, z);
-      add(new THREE.ConeGeometry(1.5 * s, 2.2 * s, 8), i % 3 ? '#3f8f4e' : '#4f9e45', x, 2.2 * s, z);
-      add(new THREE.ConeGeometry(1.1 * s, 1.8 * s, 8), i % 3 ? '#4ea65c' : '#62b352', x, 3.3 * s, z);
-    });
-
-    // Low hedge border just inside the invisible walls
-    const HEDGE = '#3d7a46';
-    box(79, 0.7, 0.8, HEDGE, 0, 0.35, -39.4);
-    box(79, 0.7, 0.8, HEDGE, 0, 0.35, 39.4);
-    box(0.8, 0.7, 77.2, HEDGE, -39.4, 0.35, 0);
-    box(0.8, 0.7, 77.2, HEDGE, 39.4, 0.35, 0);
-
-    const propsGeo = mergeGeometries(parts, false);
-    for (const g of parts) g.dispose();
-    const propsMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, flatShading: true });
-    const props = new THREE.Mesh(propsGeo, propsMat);
-    props.name = 'Props';
-    props.castShadow = true;
-    props.receiveShadow = true;
-    group.add(props);
-
-    // Water (visual only)
-    const waterGeo = new THREE.CircleGeometry(2.25, 32);
-    waterGeo.rotateX(-Math.PI / 2);
-    waterGeo.translate(0, 0.32, 0);
-    const waterMat = new THREE.MeshStandardMaterial({ color: 0x4fb3e8, roughness: 0.15, metalness: 0.1, emissive: 0x0c3a5a, emissiveIntensity: 0.4 });
-    const water = new THREE.Mesh(waterGeo, waterMat);
-    water.name = 'nocollide_Water';
-    water.receiveShadow = true;
-    group.add(water);
-
-    // Invisible boundary walls (collidable, not rendered)
-    const wallMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, visible: false });
-    const wallGeo = new THREE.BoxGeometry(80, 8, 1);
-    const walls = [];
-    for (const [x, z, ry] of [[0, -40.5, 0], [0, 40.5, 0], [-40.5, 0, Math.PI / 2], [40.5, 0, Math.PI / 2]]) {
-      const w = new THREE.Mesh(wallGeo, wallMat);
-      w.name = 'collider_Boundary';
-      w.position.set(x, 4, z);
-      w.rotation.y = ry;
-      w.visible = false;
-      group.add(w);
-      walls.push(w);
-    }
-
-    owned.geometries.push(groundGeo, plazaGeo, propsGeo, waterGeo, wallGeo);
-    owned.materials.push(groundMat, plazaMat, propsMat, waterMat, wallMat);
-
-    this.scene.add(group);
-    group.updateMatrixWorld(true);
-    this.mapGroup = group;
-    this._owned = owned;
-    this._mapIsGLTF = false;
-    this.mapUrl = null;
-    this.collisionMeshes = [ground, plaza, props, ...walls];
-    this._spawns = [new THREE.Vector3(0, 0, 8)];
+    if (!this.lobby) this.lobby = new Lobby();
+    this.scene.add(this.lobby.group);
+    this.mapGroup = this.lobby.group;
+    this.collisionMeshes = [...this.lobby.colliders];
+    this._spawns = [new THREE.Vector3(...SPAWN)];
+    this._syncLobby();
   }
 
   // ---------------- queries ----------------
@@ -389,7 +289,7 @@ export class World {
   getSpawnPoint() {
     const base = this._spawns.length
       ? this._spawns[Math.floor(Math.random() * this._spawns.length)]
-      : new THREE.Vector3(0, 0, 8);
+      : new THREE.Vector3(...SPAWN);
     const a = Math.random() * Math.PI * 2;
     const r = Math.random() * 1.5;
     const p = new THREE.Vector3(base.x + Math.cos(a) * r, base.y, base.z + Math.sin(a) * r);
@@ -444,22 +344,59 @@ export class World {
 
 // ---------------- helpers ----------------
 
-function makeCheckerTexture() {
-  const size = 256;
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = size;
-  const ctx = cv.getContext('2d');
-  const h = size / 2;
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = '#e9e9e9'; ctx.fillRect(0, 0, h, h); ctx.fillRect(h, h, h, h);
-  ctx.strokeStyle = 'rgba(0,0,0,0.13)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(0, 0, h, h); ctx.strokeRect(h, 0, h, h); ctx.strokeRect(0, h, h, h); ctx.strokeRect(h, h, h, h);
-  const tex = new THREE.CanvasTexture(cv);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
+/** Gradient sky with sun halo, stars, a large moon and thin evening clouds. */
+function skyMaterial() {
+  const C = () => ({ value: new THREE.Color() }), N = (v = 0) => ({ value: v });
+  return new THREE.ShaderMaterial({
+    uniforms: { top: C(), mid: C(), horizon: C(), bottom: C(), glow: C(), stars: N(), moon: N(), clouds: N(), gain: N(1), time: N(), sunDir: { value: new THREE.Vector3(0, 1, 0) }, moonDir: { value: MOON_DIR }, uNoise: U.uNoise },
+    vertexShader: /* glsl */`
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
+        gl_Position = p.xyww;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 top, mid, horizon, bottom, glow, sunDir, moonDir; uniform float stars, moon, clouds, gain, time; uniform sampler2D uNoise;
+      varying vec3 vDir;
+      float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      void main() {
+        vec3 d = normalize(vDir);
+        float y = max(d.y, 0.0), s = max(dot(d, sunDir), 0.0);
+        vec3 col = d.y > 0.0 ? mix(mix(horizon, mid, smoothstep(0.0, 0.34, y)), top, smoothstep(0.16, 0.85, y)) : mix(horizon, bottom, pow(-d.y, 0.5));
+        col += glow * (pow(s, 900.0) * 2.0 + pow(s, 60.0) * 0.22 + pow(s, 7.0) * 0.17);
+        if (d.y > 0.0) {
+          // thin streaks of cloud, brighter toward the sun
+          vec2 q = d.xz / (d.y + 0.16);
+          float c = texture2D(uNoise, q * vec2(0.045, 0.085) + time * 0.0007).r * 0.6 + texture2D(uNoise, q * vec2(0.13, 0.24) - time * 0.0009).g * 0.4;
+          float cl = smoothstep(0.50, 0.80, c) * smoothstep(0.02, 0.20, d.y) * clouds;
+          vec3 cc = mix(mix(mid, horizon, 0.65) + 0.06, glow, 0.25 + 0.6 * pow(s, 3.0));
+          // stars on a grid in direction space, twinkling
+          vec3 a = abs(d); vec2 g = (a.y > a.x && a.y > a.z ? d.xz / a.y : a.x > a.z ? d.yz / a.x + 3.0 : d.xy / a.z + 7.0) * 46.0;
+          vec2 id = floor(g), f = fract(g) - 0.5; float r = h21(id);
+          vec2 off = (vec2(h21(id + 3.1), h21(id + 7.7)) - 0.5) * 0.7;
+          float tw = 0.65 + 0.35 * sin(time * (1.0 + r * 3.0) + r * 80.0), sz = 0.035 + 0.075 * pow(h21(id + 1.7), 6.0);
+          float st = step(0.60, r) * smoothstep(sz, sz * 0.25, length(f - off)) * tw * smoothstep(0.10, 0.55, d.y) * (1.0 - cl);
+          col += vec3(1.0, 0.95, 0.88) * st * stars;
+          if (moon > 0.0) {
+            float m = dot(d, moonDir), R = 0.99640;
+            col += vec3(0.95, 0.74, 0.72) * (pow(max(m, 0.0), 220.0) * 0.40 + pow(max(m, 0.0), 26.0) * 0.16) * moon;
+            if (m > R - 0.0006) {
+              vec3 u = normalize(cross(vec3(0.0, 1.0, 0.0), moonDir)), v = cross(moonDir, u); vec2 p = vec2(dot(d, u), dot(d, v)) / sqrt(1.0 - R * R);
+              float rr = dot(p, p), seas = smoothstep(0.44, 0.66, texture2D(uNoise, p * 0.12 + 0.37).r * 0.75 + texture2D(uNoise, p * 0.10 + 0.6).g * 0.25);
+              vec3 mc = mix(vec3(1.0, 0.90, 0.74), vec3(0.86, 0.58, 0.62), seas * 0.75);
+              mc *= 0.78 + 0.22 * sqrt(max(0.0, 1.0 - rr)) + p.x * -0.08;
+              col = mix(col, mc, smoothstep(R - 0.0002, R + 0.0001, m) * moon);
+            }
+          }
+          col = mix(col, cc, cl * 0.62);
+        }
+        gl_FragColor = vec4(col * gain, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    side: THREE.BackSide, depthWrite: false, fog: false,
+  });
 }
 
 function disposeTree(root) {

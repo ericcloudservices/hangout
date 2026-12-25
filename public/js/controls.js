@@ -60,7 +60,7 @@ export class Controls {
         if (k === 'Space') this._jumpQueued = true;
         if (k === 'KeyV' && this.onToggleView) this.onToggleView();
         if (k === 'KeyH' && this.onToggleHelp) this.onToggleHelp();
-        if (k === 'KeyC') { this.setFreeLook(!this.freeLook); this.onToggleFreeLook?.(this.freeLook); }
+        if (k === 'KeyC' && !this.gameCamera) { this.setFreeLook(!this.freeLook); this.onToggleFreeLook?.(this.freeLook); }
       }
       this._keys.add(k);
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) e.preventDefault();
@@ -83,10 +83,16 @@ export class Controls {
       this._dragging = true;
       this._dragDist = 0;
       this._lastX = e.clientX; this._lastY = e.clientY;
+      // aiming games lock the mouse on the first press instead of on a click without dragging
+      if (this.gameCamera && this.pointerLockOnClick && document.pointerLockElement !== dom) { try { dom.requestPointerLock?.(); } catch {} }
     });
     window.addEventListener('mousemove', (e) => {
       if (!this.enabled) return;
       if (document.pointerLockElement === dom) {
+        // Browsers can report one fake jump (as big as the cursor position) right after the lock starts: ignore it.
+        const mx = Math.abs(e.movementX), my = Math.abs(e.movementY);
+        if (performance.now() - this._lockedAt < 150 && mx + my > 25) return;
+        if (mx > window.innerWidth * 0.4 || my > window.innerHeight * 0.4) return;
         this._look(e.movementX, e.movementY);
       } else if (this._dragging) {
         const dx = e.clientX - this._lastX, dy = e.clientY - this._lastY;
@@ -95,8 +101,9 @@ export class Controls {
         this._look(dx, dy);
       }
     });
+    document.addEventListener('pointerlockchange', () => { this._lockedAt = performance.now(); });
     window.addEventListener('mouseup', (e) => {
-      if (this._dragging && this._dragDist < 4 && e.target === dom && this.pointerLockOnClick) {
+      if (this._dragging && this._dragDist < 4 && e.target === dom && this.pointerLockOnClick && document.pointerLockElement !== dom) {
         try { dom.requestPointerLock?.(); } catch {}
       }
       this._dragging = false;
@@ -116,6 +123,8 @@ export class Controls {
   }
 
   pointerLockOnClick = true;
+  _lockedAt = -1e9;
+  gameCamera = false;   // a minigame controls the camera: no free look, camera and character turn as one
 
   /** Free look on: the mouse/touch moves only the camera. Off: the camera locks behind the character. */
   setFreeLook(on) {
@@ -132,16 +141,16 @@ export class Controls {
   update(dt) {
     if (this._kturn && this.enabled) this.yaw += this._kturn * this.turnSpeed * dt * (this._krun ? 1.4 : 1);
     this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw));
-    if (!this.freeLook) {
+    if (!this.freeLook || this.gameCamera) {
       let d = this.yaw - this.camYaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.camYaw = Math.abs(d) < 0.0005 ? this.yaw : this.camYaw + d * Math.min(1, dt * 14);
+      this.camYaw = Math.abs(d) < 0.0005 ? this.yaw : this.camYaw + d * (this.gameCamera ? 1 : Math.min(1, dt * 14));
     }
     this.camYaw = Math.atan2(Math.sin(this.camYaw), Math.cos(this.camYaw));
   }
 
   _look(dx, dy) {
-    if (this.freeLook) this.camYaw -= dx * this.lookSensitivity;
+    if (this.freeLook && !this.gameCamera) this.camYaw -= dx * this.lookSensitivity;
     else this.yaw -= dx * this.lookSensitivity;
     this.pitch -= dy * this.lookSensitivity;
     const lim = 1.45;

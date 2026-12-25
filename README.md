@@ -62,7 +62,7 @@ sudo systemctl restart hangout    # after pulling updates
 2. The browser warns that the certificate isn't trusted, because it's self-signed. Click
    **Advanced → Proceed / Accept the risk** (in Safari: *Show details → visit this website*). Each device only needs to do this once.
    **HTTPS is required for microphones**: browsers only allow mic access on `https://` pages (or `localhost`).
-3. Enter a name, pick a color and an avatar, then click **Join** and allow the microphone.
+3. Enter a name, pick a color and a skin (Devil, Angel, Knight, Wizard, Robot, Skeleton, Astronaut, Alien or Classic), then click **Join** and allow the microphone.
 
 `http://<laptop-ip>:8080` redirects to the HTTPS address, so it also works as a link to share.
 
@@ -79,8 +79,11 @@ on its next start, and everyone accepts the warning once more. To avoid that, gi
 | Run | hold **Shift** |
 | Jump | **Space** |
 | Turn with the mouse | drag, or click to lock the pointer (wheel zooms the third-person camera) |
-| Free look | **C** or the 🔭 button: the mouse moves only the camera; press again to lock it behind you |
+| Free look | **C** or the button in the top bar: the mouse moves only the camera; press again to lock it behind you |
 | First / third person | **V** |
+| Emotes | **B** opens the wheel, or press **1** to **8**: wave, dance, cheer, laugh, point, clap, flex, sit |
+| Change skin | the shirt button in the top bar |
+| Start a game at a portal | stand in the gate and press **E** (or tap the prompt) |
 | Chat | **Enter** to type, Enter to send, Esc to cancel |
 | Mute mic | **M**, or the mic button in the HUD |
 | Phone/tablet | left on-screen joystick moves, drag on the right half to look |
@@ -122,10 +125,11 @@ Voice over the internet uses a public STUN server by default; strict networks ma
 Minigames are **separate from the main game**: each one is a small web page that runs in a sealed-off box
 (a sandboxed iframe) and talks to the game through a small SDK. It can place objects in the 3D world, follow players,
 keep shared state and show a scoreboard, but it can't touch the main game, cookies or microphones.
-Open the **🎲 Games** menu to start one; everyone else gets a "Join?" prompt.
+Open the **Games** menu (gamepad button) or walk into one of the five gates in the lobby to start one; everyone else gets a
+"Join?" prompt. Starting a game that is already running joins it, so everybody plays in the same world.
 
 - **On the host:** every folder in `minigames/` with an `index.html` shows up in the menu. Included examples:
-  Tic-tac-toe, Coin Rush, Tag, **Zombies** (co-op wave survival with guns, doors, perks and revives) and **Castle Wars** (a hard co-op assault on a randomly built maze castle, with sword, shield and dodge roll). Add or delete a folder to install or uninstall a game. No restart needed.
+  Tic-tac-toe, Coin Rush, Tag, **Zombies** (co-op survival on two maps with several floors, ten kinds of zombie, guns, a knife, ammo crates, bosses and a way to escape) and **Castle Wars** (a co-op campaign of five castles, each with its own king and a maze and throne room that change every time, ending with a dragon). Add or delete a folder to install or uninstall a game. No restart needed.
 - **Made by friends:** a friend hosts their minigame anywhere (GitHub Pages is free) and pastes the link under
   "Start a minigame from a link". Nothing is uploaded to your server.
 - **Make your own:** copy `minigames/_template/`. Guide: [minigames/README.md](minigames/README.md). Full SDK
@@ -207,7 +211,7 @@ server/            Node.js server (Express + ws)
   tunnel.js          npm run share: Cloudflare quick tunnel, /api/share, QR codes
 public/            browser app (three.js via import map, no build step)
   minigame-sdk.js    the SDK injected into every minigame
-minigames/         minigames shown in the 🎲 menu (one folder each; _template is the starter)
+minigames/         minigames shown in the Games menu (one folder each; _template is the starter)
 docs/              guides: Blender, voice, sharing, minigames, updating; docs/dev/ has the protocol specs
 scripts/           install.sh, uninstall.sh, apply-updates.sh, gen-cert.sh, hangout.service
 updates/           inbox for update files (ignored by git)

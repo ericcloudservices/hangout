@@ -77,7 +77,7 @@ export function createMinigames({ sendTo, broadcast, getPeer }) {
   const lim = (peerId) => {
     let l = limits.get(peerId);
     if (!l) {
-      l = { msg: bucket(30, 60), state: bucket(30, 60), start: bucket(0.5, 5), other: bucket(5, 15) };
+      l = { msg: bucket(60, 150), state: bucket(40, 100), start: bucket(0.5, 5), other: bucket(5, 15) };
       limits.set(peerId, l);
     }
     return l;
@@ -154,6 +154,9 @@ export function createMinigames({ sendTo, broadcast, getPeer }) {
         if (!l.other()) return;
         const url = cleanMinigameUrl(msg.url);
         if (!url) { err(me, 'Invalid minigame URL (use an http(s):// link or a /minigames/ path)'); return; }
+        // Same game already running: join it, so that everybody ends up in the same world (msg.separate starts another one).
+        const running = msg.separate ? null : [...sessions.values()].find((x) => x.url === url);
+        if (running) { join(running, me); broadcastSessions(); return; }
         if (!l.start()) { err(me, 'You are starting games too fast'); return; }
         if (sessions.size >= MG_LIMITS.maxSessions) { err(me, `Too many games running (max ${MG_LIMITS.maxSessions})`); return; }
         let title = cleanText(msg.title, MG_LIMITS.titleMax);

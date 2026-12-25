@@ -120,6 +120,57 @@ export async function run({ mapUrl = process.env.MAP_URL, avatarUrl = process.en
   m = await B.next((x) => x.t === 'profile' && x.peer.avatar === null, 2000, 'avatar reset');
   ok(m.peer.avatar === null, 'avatar null resets to default');
 
+  // built-in skins
+  while (!(await B.none((x) => x.t === 'profile', 60))) { /* the echo of the bad avatar above */ }
+  A.send({ t: 'profile', avatar: 'skin:devil' });
+  m = await B.next((x) => x.t === 'profile', 2000, 'devil skin');
+  ok(m.peer.avatar === 'skin:devil', 'built-in skin shown to the others', m.peer.avatar);
+  for (const bad of ['skin:nope', 'skin:', 'skin:devil/../x', 'devil', 'skin:constructor', { skin: 'devil' }, 7]) {
+    A.send({ t: 'profile', avatar: bad });
+    m = await A.next((x) => x.t === 'error', 2000, 'error bad skin');
+    const back = await B.next((x) => x.t === 'profile', 2000, 'profile after bad skin');
+    ok(/avatar/i.test(m.error) && back.peer.avatar === 'skin:devil', `unknown skin ${JSON.stringify(bad)} rejected, old one kept`);
+  }
+
+  // state extras: in the air, looking up or down
+  A.send({ t: 'state', p: [1.234, 1, 2], r: 0, m: 0, a: 1, h: 9 });
+  m = await B.next((x) => x.t === 'state', 2000, 'state with extras');
+  ok(m.a === 1 && m.h === 1.5, 'jump flag and head pitch relayed (clamped)', JSON.stringify(m));
+  A.send({ t: 'state', p: [1.234, 0, 2], r: 0, m: 0, h: 'up' });
+  m = await B.next((x) => x.t === 'state', 2000, 'state without extras');
+  ok(!('a' in m) && !('h' in m), 'missing or bad extras are left out');
+
+  // emotes
+  A.send({ t: 'emote', e: 'wave' });
+  m = await B.next((x) => x.t === 'emote', 2000, 'emote');
+  ok(m.id === wa.id && m.e === 'wave', 'emote relayed');
+  ok(await A.none((x) => x.t === 'emote', 200), 'sender does not get its own emote');
+  A.send({ t: 'emote', e: 'explode' });
+  m = await A.next((x) => x.t === 'error', 2000, 'unknown emote');
+  ok(/emote/i.test(m.error) && await B.none((x) => x.t === 'emote', 200), 'unknown emote rejected');
+  A.send({ t: 'emote', e: 'dance' });
+  await B.next((x) => x.t === 'emote' && x.e === 'dance', 2000, 'dance');
+  const E = client(); await E.open();
+  E.send({ t: 'hello', name: 'Eve', color: '#abcdef', avatar: 'skin:wizard' });
+  const we = await E.next((x) => x.t === 'welcome', 2000, 'welcome E');
+  const aInE = we.peers.find((p) => p.id === wa.id);
+  ok(aInE.e === 'dance' && aInE.avatar === 'skin:devil', 'a late joiner sees the skin and the running dance');
+  m = await B.next((x) => x.t === 'join', 2000, 'join E');
+  ok(m.peer.avatar === 'skin:wizard', 'skin from hello is announced');
+  A.send({ t: 'emote', e: null });
+  m = await B.next((x) => x.t === 'emote', 2000, 'emote stop');
+  ok(m.e === null, 'emote stop relayed');
+  for (let i = 0; i < 40; i++) A.send({ t: 'emote', e: 'clap' });
+  await new Promise((res) => setTimeout(res, 300));
+  let claps = 0; while (!(await B.none((x) => x.t === 'emote', 50))) claps++;
+  ok(claps > 0 && claps <= 6, 'emote flood is cut', `${claps} of 40`);
+  await E.close();
+  await B.next((x) => x.t === 'leave', 2000, 'leave E'); await A.next((x) => x.t === 'leave', 2000, 'leave E on A');
+  A.send({ t: 'state', p: [1.23456, 0, -5.555], r: 0, m: 0 });
+  A.send({ t: 'profile', avatar: null });
+  await B.next((x) => x.t === 'profile' && x.peer.avatar === null, 2000, 'back to default');
+  while (!(await B.none((x) => x.t === 'state' || x.t === 'profile' || x.t === 'emote', 60))) { /* empty the queue */ }
+
   // setMap
   if (mapUrl) {
     B.send({ t: 'setMap', url: mapUrl });

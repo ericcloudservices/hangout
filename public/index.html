@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0d1220">
+  <meta name="theme-color" content="#2a1f4e">
   <title>Hangout</title>
   <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/lobby.css">
   <script type="importmap">
   { "imports": {
     "three": "/vendor/three/build/three.module.js",
@@ -18,9 +19,38 @@
 
   <!-- Join overlay -->
   <div id="join" class="overlay">
-    <form id="join-form" class="glass join-card" autocomplete="off">
-      <h1>Hangout<span>VR</span></h1>
-      <p class="sub">A tiny shared 3D space. Walk around, talk, hang out.</p>
+    <form id="join-form" class="join-card" autocomplete="off">
+      <header class="join-head">
+        <h1 class="wordmark" aria-label="Hangout">
+          <svg viewBox="0 0 492 150" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="wm-ink" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="492" y2="120">
+                <stop offset="0" stop-color="#fff3dc"/><stop offset=".45" stop-color="#ffd39a"/><stop offset="1" stop-color="#ff9fb4"/>
+              </linearGradient>
+              <radialGradient id="wm-glow" cx=".5" cy=".58" r=".62">
+                <stop offset="0" stop-color="#fffbe6"/><stop offset=".45" stop-color="#ffd268"/><stop offset="1" stop-color="#ff8f3f"/>
+              </radialGradient>
+            </defs>
+            <g class="wm-letters" fill="none" stroke="url(#wm-ink)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+              <path pathLength="1" d="M12 16V102M12 59H58M58 16V102"/>
+              <path pathLength="1" d="M141 75a26 27 0 1 1-52 0a26 27 0 1 1 52 0M141 48V102"/>
+              <path pathLength="1" d="M170 102V48M170 74C170 57 180 48 193 48S216 57 216 74V102"/>
+              <path pathLength="1" d="M297 75a26 27 0 1 1-52 0a26 27 0 1 1 52 0M297 48V108C297 126 286 136 270 136C260 136 251 132 246 126"/>
+              <path pathLength="1" d="M396 48V77C396 93 405 102 418 102S441 93 441 77M441 48V102"/>
+              <path pathLength="1" d="M467 24V84C467 97 473 102 485 101M454 50H485"/>
+            </g>
+            <g class="wm-lantern">
+              <path d="M347 -6V40" stroke="#ffd9a8" stroke-width="2.5" fill="none" opacity=".75"/>
+              <ellipse cx="347" cy="75" rx="29" ry="28" fill="url(#wm-glow)"/>
+              <path d="M347 47C332 58 332 92 347 103M347 47C362 58 362 92 347 103M347 47V103M320 66Q347 74 374 66M320 85Q347 93 374 85" fill="none" stroke="#c9552b" stroke-width="1.6" opacity=".45"/>
+              <path d="M337 45H357M337 105H357" stroke="#5a2540" stroke-width="7" stroke-linecap="round"/>
+              <path d="M347 109V124" stroke="#ff9fb4" stroke-width="4" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </h1>
+        <p class="sub">Walk around, talk and play with friends on a floating island.</p>
+      </header>
+      <div class="glass join-fields">
       <label class="field">
         <span>Name</span>
         <input id="join-name" type="text" maxlength="24" placeholder="Your name" required>
@@ -30,17 +60,19 @@
           <span>Color</span>
           <input id="join-color" type="color" value="#4fa3ff">
         </label>
-        <label class="field grow">
+        <label class="field grow hidden">
           <span>Avatar</span>
-          <select id="join-avatar"><option value="">Default</option></select>
+          <select id="join-avatar"><option value="">Classic</option></select>
         </label>
       </div>
+      <div id="join-skins" class="skinpick"></div>
       <label class="check">
         <input id="join-mic" type="checkbox" checked>
         <span>Turn on my microphone</span>
       </label>
       <button id="join-btn" class="btn primary big" type="submit">Join</button>
       <p id="join-note" class="note"></p>
+      </div>
     </form>
   </div>
 
@@ -52,7 +84,8 @@
       <span class="spacer"></span>
       <button id="btn-look" class="btn icon" type="button" title="Free look: move the camera without turning (C)" aria-pressed="false">🔭</button>
       <button id="btn-view" class="btn icon" type="button" title="Toggle first/third person (V)">👁</button>
-      <button id="btn-upload" class="btn icon" type="button" title="Upload & choose avatars/maps">⬆</button>
+      <button id="btn-emote" class="btn icon" type="button" title="Emotes: wave, dance, sit… (B)">😀</button>
+      <button id="btn-upload" class="btn icon" type="button" title="Skins, avatars and maps">🎭</button>
       <button id="btn-games" class="btn icon" type="button" title="Minigames">🎲</button>
       <button id="btn-help" class="btn icon" type="button" title="Help (H)">?</button>
     </div>
@@ -86,10 +119,13 @@
 
     <section id="upload" class="glass panel modal hidden">
       <header class="panel-head">
-        <span>Avatars &amp; Maps</span>
+        <span>Skins, Avatars &amp; Maps</span>
         <button class="btn icon close" type="button" data-close="upload" title="Close">✕</button>
       </header>
       <div class="panel-body upload-body">
+        <h3>Your look</h3>
+        <div id="list-avatars" class="skinpick"></div>
+
         <h3>Upload a Blender creation (.glb)</h3>
         <form id="upload-form">
           <input id="upload-file" type="file" accept=".glb">
@@ -105,8 +141,6 @@
         </form>
         <p class="hint">In Blender: File → Export → glTF 2.0, format <b>glTF Binary (.glb)</b>.</p>
 
-        <h3>Avatars</h3>
-        <ul id="list-avatars" class="asset-list"></ul>
         <h3>Maps</h3>
         <ul id="list-maps" class="asset-list"></ul>
       </div>
@@ -125,9 +159,12 @@
           <tr><td><kbd>Shift</kbd></td><td>Run</td></tr>
           <tr><td><kbd>Space</kbd></td><td>Jump</td></tr>
           <tr><td>Mouse drag / click to lock</td><td>Turn (camera stays behind you; Esc releases)</td></tr>
-          <tr><td><kbd>C</kbd> or 🔭</td><td>Free look: the mouse moves only the camera</td></tr>
+          <tr><td><kbd>C</kbd> or <i class="hico hico-look"></i></td><td>Free look: the mouse moves only the camera</td></tr>
           <tr><td>Mouse wheel</td><td>Zoom camera</td></tr>
           <tr><td><kbd>V</kbd></td><td>First / third person</td></tr>
+          <tr><td><kbd>B</kbd> or <i class="hico hico-emote"></i></td><td>Emote wheel (not in minigames)</td></tr>
+          <tr><td><kbd>1</kbd> … <kbd>8</kbd></td><td>Wave, dance, cheer, laugh, point, clap, flex, sit</td></tr>
+          <tr><td><i class="hico hico-skin"></i></td><td>Change your skin</td></tr>
           <tr><td><kbd>Enter</kbd></td><td>Chat (Esc to leave)</td></tr>
           <tr><td><kbd>M</kbd></td><td>Mute / unmute mic</td></tr>
           <tr><td><kbd>H</kbd></td><td>This help</td></tr>

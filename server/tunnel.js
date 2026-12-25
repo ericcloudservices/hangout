@@ -211,12 +211,24 @@ export function startSharing({ https, port, httpPort, tunnel, publicUrl, cloudfl
       return scheduleRestart(startedAt);
     }
     const me = child;
+    const recent = [];           // cloudflared's last lines, shown if no link arrives
+    console.log('[tunnel] waiting for Cloudflare to hand out a public link (usually 5-20 seconds)...');
+    const slowTimers = [25000, 60000].map((ms) => setTimeout(() => {
+      if (found || child !== me) return;
+      console.warn(`[tunnel] still no public link after ${ms / 1000} s. cloudflared's last messages:`);
+      for (const l of (recent.length ? recent : ['(cloudflared has printed nothing yet)'])) console.warn('    ' + l);
+      console.warn('[tunnel] Common causes: no internet, a VPN/firewall blocking Cloudflare, Cloudflare rate-limiting quick');
+      console.warn('[tunnel] tunnels (wait a few minutes), or a ~/.cloudflared/config.yml file (rename it and try again).');
+    }, ms));
+    me.once('exit', () => slowTimers.forEach(clearTimeout));
     const onData = (buf) => {
       me._acc = ((me._acc || '') + buf.toString('utf8')).slice(-8192);
       if (found) return;
       const lines = me._acc.split(/\r?\n/);
       me._acc = lines.pop();     // keep the partial last line
       for (const line of lines) {
+        if (line.trim()) { recent.push(line.trim()); if (recent.length > 8) recent.shift(); }
+        if (/\b(ERR|WRN)\b|error|failed/i.test(line) && !QUICK_URL_RE.test(line.replace(/api\.trycloudflare\.com/gi, ''))) console.warn('[cloudflared] ' + line.trim());
         const m = QUICK_URL_RE.exec(line);
         if (!m || m[1].toLowerCase() === 'api') continue;   // api.trycloudflare.com shows up in error messages
         found = true;

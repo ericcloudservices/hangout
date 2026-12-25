@@ -1,7 +1,7 @@
 # Minigames
 
 Minigames are small extra games that players can start inside a Hangout room: tag, a coin hunt,
-tic-tac-toe, a quiz… anything you can build as a web page. Open the **🎲** button in the top bar to see
+tic-tac-toe, a quiz… anything you can build as a web page. Click the gamepad button in the top bar to see
 what's available, start one, or join one somebody else started.
 
 ## Why they are separate from the main game
@@ -20,7 +20,7 @@ what's available, start one, or join one somebody else started.
 
 ## Playing
 
-1. Click **🎲** in the top bar.
+1. Click the gamepad button in the top bar.
 2. **Running now** lists games other players have started, with how many are playing. Click **Join**.
 3. **Games on this server** lists the host's installed minigames. Click **Start**: you join it, and everyone
    else gets a Join prompt.
@@ -85,7 +85,7 @@ Here is a complete game where everyone shares one counter:
 ### Trying it locally
 
 Put it in the server's `minigames/my-clicker/index.html`, open the game in two browser windows (two players),
-click 🎲 and Start it from **Games on this server**. Edit, then Leave and Start again to reload it.
+click the gamepad button and Start it from **Games on this server**. Edit, then Leave and Start again to reload it.
 
 ### Hosting it for free on GitHub Pages (so friends on other servers can play it)
 
@@ -96,7 +96,7 @@ click 🎲 and Start it from **Games on this server**. Edit, then Leave and Star
 3. Go to **Settings → Pages**. Under "Build and deployment", set **Source: Deploy from a branch**, branch
    **main**, folder **/ (root)**, and click **Save**.
 4. Wait a minute. The page shows your link: `https://<your-username>.github.io/my-minigame/`.
-5. In Hangout, click 🎲, paste that link into **Start a minigame from a link**, and press Start.
+5. In Hangout, click the gamepad button, paste that link into **Start a minigame from a link**, and press Start.
 
 GitHub Pages automatically sends the `Access-Control-Allow-Origin: *` header (CORS), which the game needs to
 load the page, so there is nothing else to set up. Netlify, Cloudflare Pages and `raw.githubusercontent.com`
@@ -241,6 +241,52 @@ game.hud(null);                          // hide it
 - `game.anim` only changes what this screen shows. Send a message so the other players call it too (Castle Wars does this for swings, blocks and rolls).
 - If the minigame used `teleport`, the player is put back at the hangout's spawn point when they leave it.
 
+### SDK v3: textured worlds, effects, sound, aiming and outfits
+
+Check `game.sdkVersion >= 3`. Castle Wars and Zombies are built on it.
+
+**Scenery.** `game.world.build(id, items)` merges thousands of textured pieces into a few draw calls; the same id again replaces them and `game.world.remove(id)` removes them. Use it for everything that doesn't move.
+
+```js
+game.world.build('hall', [
+  { shape: 'box', p: [0, 99.5, 0], size: [40, 1, 40], color: '#8a8478', tex: 'cobble', solid: true },
+  { shape: 'taper', p: [5, 102, 5], size: [1.2, 4, 1.2], color: '#b8b0a0', tex: 'stone', solid: true },
+  { shape: 'box', p: [0, 101.5, 8], size: [2, 3, 0.2], solid: true, hide: true },   // invisible wall
+  { shape: 'fire', p: [5, 104.3, 5], size: 1 },                                      // torch with light
+  { shape: 'light', p: [0, 104, 0], color: '#ffe0b0', intensity: 25, dist: 16 },
+]);
+```
+
+- shapes `box sphere cylinder taper cone pyramid prism ring`; `size` is `[x, y, z]`, `rot` is `[x, y, z]` radians.
+- `tex`: `brick stone cobble wood grass dirt metal plaster tile roof sand snow marble cloth lava water paper` (grey, tinted by `color`).
+- also `solid`, `hide`, `glow`, `metal`, `opacity`. The six lamps nearest the camera give real light.
+
+**Models.** `game.world.add(id, { shape: 'parts', parts: [items], p, r, size })` makes one object from many pieces (a gun, a door, a banner). It can be attached to a hand; `fp: [0.28, -0.24, -0.55]` in the attach options places it in front of the camera in first person.
+
+**Figures.** `shape: 'humanoid'` gear also takes `body: 'human'|'zombie'|'skeleton'|'beast'|'dragon'`, `bulk`, `armor`, `ragged`, `spikes`, `horns`, `hunch`, `wings`, `glow`, `trim`, `helmet: 'horned'|'hood'` and weapons `greatsword mace dagger scythe staff`. More poses: `crawl climb cast roar charge stagger kneel sweep fly breathe`.
+
+**Look and sound** (only on this screen; send a message so that others play it too):
+
+```js
+game.env({ sky: ['#0b1030', '#2a3560', '#151826'], glow: '#cfe0ff', stars: 1, fog: ['#20284a', 15, 80],
+  sun: { color: '#9db8ff', intensity: 0.7, dir: [-10, 20, -14] }, ambient: { sky: '#6f86c8', ground: '#3a3040', intensity: 0.7 }, weather: 'snow' });
+game.fx('blood', { p });                                  // gore goo spark dust smoke fire magic heal gold shock ice splinter rubble explosion
+game.fx([['muzzle', { p }], ['bullet', { p, to, hit: 'wall' }]]);  // a round that really flies; hit: 'wall' | 'flesh'
+game.fx('warn', { p, r: 3, dur: 1.2 });                   // danger circle that fills up
+game.fx('lob', { p, to, r: 8, dur: 1.4, scale: 0.8 });    // thrown boulder; also ring bolt splat num shake
+game.sound('rifle', { p });                               // see SOUND_NAMES in public/js/mgfx.js
+game.music('boss');                                       // camp siege boss dread horde, or null
+game.screen({ cross: 'cross', spread: 8, hit: 'head', hurt: 0.4, low: 0, flash: '#ffffff', shake: 0.3 });
+```
+
+**Aiming.** `game.setCamera({ mode: 'shoulder' })` is an over-the-shoulder camera; the crosshair is always the exact center of the screen. `tick` and `key` events carry `cam: { p, d }`: shoot along that ray, ignore what is nearer than the player, and fire from the muzzle to the point it hits. `game.setCamera(null)` goes back to normal.
+
+**Outfits and moves.** `game.wear(playerId, { helmet: 'full', armor: true, metal, plume, cape })` dresses a player's avatar on this screen (the visor lifts while they talk). `game.anim` also knows `stab recoil reload drink hit downed die cheer`, `slash` has `style: 'right'|'left'|'overhead'|'thrust'|'spin'`, and `aim` takes a `pitch`. `game.setMove` also takes `jumpPower`.
+
+**HUD.** `game.hud({ bars, left: { big: 1250, small: 'points' }, right: { big: '24/180', small: 'Carbine' }, prompt: 'E: open', objective: 'Find 3 fuses', boss: { name, value, max }, text, big })`.
+
+**Keeping everybody in sync.** Let the host simulate and send snapshots 10 to 15 times a second; everybody else only draws them. Starting a game that is already running joins the running one, and ticks keep coming when the host's tab is in the background. Drive your logic from `tick` and `performance.now()`, not from `requestAnimationFrame`.
+
 ### Example: a tiny world game (tag marker)
 
 ```js
@@ -267,11 +313,12 @@ See the folders in `minigames/` for complete games, and `minigames/_template` as
 |---|---|
 | Games running at once (per server) | 10 |
 | Minigames one player can be in | 1 |
-| `game.send` message size / rate | 8 KB / about 30 per second (extra ones are dropped) |
+| `game.send` message size / rate | 8 KB / about 60 per second (extra ones are dropped) |
 | Shared state (`setState`) | 64 KB in total per game; keys up to 100 characters |
 | Title | 60 characters |
 | Link length | 500 characters; must start with `http://` or `https://` (or be a `/minigames/…` path) |
-| World objects | 300 per game, ids up to 64 characters |
+| World objects | 1200 per game, ids up to 64 characters |
+| `world.build` pieces | 6000 per build, 12000 per game |
 | Page size | 2 MB for the HTML file (scripts and images it loads are separate) |
 
 A game ends when its host calls `game.end()` or when the last participant leaves or disconnects. Shared

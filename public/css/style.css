@@ -293,3 +293,88 @@ body:has(#hud.hidden) .touch-jump { display: none !important; }
   font-size: clamp(32px, 7vw, 72px); font-weight: 800; letter-spacing: .06em; color: #ffd36b;
   text-shadow: 0 4px 24px rgba(0,0,0,.7), 0 0 2px #000; text-align: center; white-space: nowrap; }
 @media (max-width: 700px) { .mg-nhud { bottom: 90px; min-width: 240px; } }
+
+/* ---- minigame screen effects (SDK v3: crosshair, hit marker, hurt flash) ---- */
+.mg-screen { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.mg-hurt { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.mg-flash { position: absolute; inset: 0; opacity: 0; }
+.mg-cross { --gap: 7px; --col: #fff; position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.mg-cross i { position: absolute; background: var(--col); box-shadow: 0 0 0 1px rgba(0,0,0,.55); display: none; }
+.mg-cross b { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--col); box-shadow: 0 0 0 1px rgba(0,0,0,.55); display: none; }
+.mg-cross[data-type="cross"] i { display: block; } .mg-cross[data-type="cross"] b, .mg-cross[data-type="dot"] b { display: block; }
+.mg-cross i:nth-child(1) { width: 2px; height: 9px; left: -1px; top: calc(-9px - var(--gap)); }
+.mg-cross i:nth-child(2) { width: 2px; height: 9px; left: -1px; top: var(--gap); }
+.mg-cross i:nth-child(3) { width: 9px; height: 2px; top: -1px; left: calc(-9px - var(--gap)); }
+.mg-cross i:nth-child(4) { width: 9px; height: 2px; top: -1px; left: var(--gap); }
+.mg-hitm { position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; opacity: 0; color: #fff;
+  background: linear-gradient(45deg, transparent 46%, currentColor 46% 54%, transparent 54%), linear-gradient(-45deg, transparent 46%, currentColor 46% 54%, transparent 54%);
+  -webkit-mask: radial-gradient(circle, transparent 5px, #000 6px); mask: radial-gradient(circle, transparent 5px, #000 6px); }
+.mg-nhud-row { display: flex; align-items: center; gap: 14px; }
+.mg-nhud-mid { flex: 1; min-width: 200px; }
+.mg-card { text-align: center; min-width: 76px; }
+.mg-card strong { display: block; font-size: 24px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.mg-card span { font-size: 11px; opacity: .8; white-space: nowrap; }
+.mg-top { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); z-index: 29; pointer-events: none; width: min(560px, 60vw); text-align: center; color: #fff; text-shadow: 0 1px 4px #000; }
+.mg-top-obj { font-weight: 700; font-size: 15px; padding: 5px 14px; display: inline-block; border-radius: 10px; background: rgba(12,16,28,.55); }
+.mg-boss { margin-top: 8px; } .mg-boss-name { font-weight: 800; letter-spacing: .06em; font-size: 14px; margin-bottom: 3px; }
+.mg-boss .mg-bar-track { height: 12px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.25); }
+.mg-prompt { position: fixed; left: 50%; top: 62%; transform: translateX(-50%); z-index: 29; pointer-events: none; color: #fff; font-weight: 700; font-size: 16px;
+  padding: 7px 16px; border-radius: 10px; background: rgba(12,16,28,.7); border: 1px solid rgba(255,255,255,.18); white-space: nowrap; }
+.mg-nhud-text { white-space: normal; }
+@media (max-width: 1100px) { .mg-top { top: 116px; } }
+
+/* while a world game is on, the chat and mic boxes step back so they don't cover the fight */
+.mg-playing #chat .chat-log { max-height: 84px; min-height: 0; height: 84px; }
+.mg-playing #chat { background: rgba(12,16,28,.28); backdrop-filter: none; width: 260px; opacity: .8; }
+.mg-playing #chat:focus-within { opacity: 1; background: rgba(12,16,28,.7); }
+.mg-playing #mic-device { display: none; }
+
+/* ===================== skins and emotes (skinpicker.js, emotes.js) ===================== */
+.skinpick { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 10px; }
+.skinpick-stage {
+  position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); min-height: 176px;
+  background: radial-gradient(ellipse at 50% 88%, rgba(124, 92, 255, .55), rgba(79, 163, 255, .14) 45%, rgba(255, 255, 255, .03) 75%);
+}
+.skinpick-hero { position: absolute; left: 50%; top: 50%; width: 132px; height: 176px; transform: translate(-50%, -54%); }
+.skinpick-name { position: absolute; left: 0; right: 0; bottom: 7px; padding: 0 6px; text-align: center; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 4px #000; }
+.skinpick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); grid-auto-rows: max-content; gap: 6px; max-height: 178px; overflow-y: auto; align-content: start; padding: 2px; scrollbar-width: thin; }
+.skin-card {
+  position: relative; padding: 0 0 5px; border-radius: 10px; border: 1px solid var(--border); cursor: pointer; overflow: hidden;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, .03)); color: var(--text); font: inherit; min-width: 0;
+  transition: transform .12s, border-color .12s, background .12s;
+}
+.skin-card canvas { display: block; width: 100%; aspect-ratio: 152 / 140; object-fit: cover; object-position: 50% 0; }
+.skin-card span { display: block; font-size: 11px; line-height: 1.2; padding: 0 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skin-card:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, .35); }
+.skin-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.skin-card.on { border-color: var(--accent); background: linear-gradient(180deg, rgba(79, 163, 255, .42), rgba(124, 92, 255, .22)); box-shadow: 0 0 0 1px var(--accent); }
+.skin-card .skin-letter { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); font-style: normal; font-weight: 700; font-size: 24px; color: var(--muted); }
+.skin-card.ready .skin-letter { display: none; }
+#join-skins { margin-bottom: 14px; }
+
+#emote-wheel { position: fixed; left: 50%; top: 50%; width: 0; height: 0; z-index: 26; --r: 128px; }
+#emote-wheel::before {
+  content: ''; position: absolute; left: calc(var(--r) * -1.42); top: calc(var(--r) * -1.42); width: calc(var(--r) * 2.84); height: calc(var(--r) * 2.84); border-radius: 50%;
+  background: radial-gradient(circle, rgba(16, 22, 38, .35) 24%, rgba(16, 22, 38, .74) 45%, rgba(16, 22, 38, .6) 66%, transparent 71%); animation: emote-in .14s ease-out;
+}
+.emote-hub { position: absolute; left: -44px; top: -14px; width: 88px; text-align: center; font-weight: 700; font-size: 15px; text-shadow: 0 1px 4px #000; }
+.emote {
+  position: absolute; width: 74px; height: 74px; left: calc(var(--x) * var(--r) - 37px); top: calc(var(--y) * var(--r) - 37px);
+  display: grid; place-items: center; align-content: center; gap: 1px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--glass-strong); color: var(--text); font: inherit; cursor: pointer; animation: emote-in .16s ease-out; transition: transform .1s, background .1s;
+}
+.emote span { font-size: 26px; line-height: 1.1; } .emote small { font-size: 11px; color: var(--muted); }
+.emote kbd { position: absolute; right: 2px; top: 2px; font-size: 10px; padding: 0 5px; min-width: 0; }
+.emote:hover, .emote:focus-visible { transform: scale(1.14); background: linear-gradient(135deg, var(--accent), var(--accent-2)); outline: none; }
+.emote:hover small, .emote:focus-visible small { color: #fff; }
+@keyframes emote-in { from { opacity: 0; transform: scale(.7); } }
+@media (max-width: 700px) {
+  .skinpick { grid-template-columns: 96px minmax(0, 1fr); } .skinpick-stage { min-height: 128px; } .skinpick-hero { width: 96px; height: 128px; } .skinpick-grid { max-height: 134px; }
+  #emote-wheel { --r: 112px; }
+}
+@media (prefers-reduced-motion: reduce) { .emote, #emote-wheel::before { animation: none; } }
+/* ===================== end of skins and emotes ===================== */
+
+/* the objective line keeps clear of the player list and the game box in narrower windows */
+@media (min-width: 701px) and (max-width: 1180px) { .mg-top { max-width: calc(100vw - 530px); } .mg-top-obj { white-space: normal; text-align: center; } }
+.mg-card strong { white-space: nowrap; }

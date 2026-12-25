@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { sanitizeUploadUrl, cleanText } from './assets.js';
 import { createMinigames } from './minigames.js';
+import { skinId, emoteById } from '../public/js/skins.js'; // the same list the browser uses
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const PALETTE = ['#4fa3ff', '#ff6b6b', '#ffd93d', '#6bcb77', '#c77dff', '#ff9f43', '#00d2d3', '#f78fb3'];
@@ -27,6 +28,11 @@ function cleanYaw(r) {
 }
 function cleanColor(c) {
   return typeof c === 'string' && COLOR_RE.test(c.trim()) ? c.trim().toLowerCase() : null;
+}
+/** 'skin:<id>' of a built-in skin, or the URL of an uploaded avatar; anything else is null. */
+function cleanAvatar(a) {
+  const skin = skinId(a);
+  return skin ? `skin:${skin}` : sanitizeUploadUrl(a, ['avatars']);
 }
 function cleanName(n) {
   return cleanText(n, 24);
@@ -106,7 +112,7 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
   function systemChat(text) {
     broadcast({ t: 'chat', id: 'system', name: 'System', text, ts: Date.now() });
   }
-  const peerOut = (p) => ({ id: p.id, name: p.name, color: p.color, avatar: p.avatar, p: p.p, r: p.r, m: p.m });
+  const peerOut = (p) => ({ id: p.id, name: p.name, color: p.color, avatar: p.avatar, p: p.p, r: p.r, m: p.m, ...(p.e ? { e: p.e } : null) });
 
   function handleHello(ws, msg, ip) {
     if (clients.size >= maxPlayers) {
@@ -119,12 +125,13 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
       id,
       name: cleanName(msg.name) || guestName(),
       color: cleanColor(msg.color) || PALETTE[Math.floor(Math.random() * PALETTE.length)],
-      avatar: sanitizeUploadUrl(msg.avatar, ['avatars']),
+      avatar: cleanAvatar(msg.avatar),
       p: [0, 0, 0],
       r: 0,
       m: 0,
+      e: null, // emote that is still going on (dance, sit)
     };
-    const client = { ws, peer, limit: bucket(60, 120), chatLimit: bucket(1, 5), alive: true };
+    const client = { ws, peer, limit: bucket(140, 300), chatLimit: bucket(1, 5), emoteLimit: bucket(1.5, 5), alive: true };
     send(ws, { t: 'welcome', id, peers: [...clients.values()].map((c) => peerOut(c.peer)), map, minigames: minigames.list() });
     clients.set(id, client);
     pending.delete(ws);
@@ -142,7 +149,11 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
         const r = cleanYaw(msg.r);
         if (!p || r === null) return;
         peer.p = p; peer.r = r; peer.m = msg.m ? 1 : 0;
-        broadcast({ t: 'state', id: peer.id, p, r, m: peer.m }, peer.id);
+        if (peer.m) peer.e = null; // walking ends an emote
+        const out = { t: 'state', id: peer.id, p, r, m: peer.m };
+        if (msg.a !== undefined) out.a = msg.a ? 1 : 0;                              // in the air
+        if (finite(msg.h)) out.h = round(clamp(msg.h, -1.5, 1.5), 2);                // looking up or down
+        broadcast(out, peer.id);
         return;
       }
       case 'talk': {
@@ -156,10 +167,22 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
         if ('color' in msg) { const c = cleanColor(msg.color); if (c) peer.color = c; }
         if ('avatar' in msg) {
           if (msg.avatar === null || msg.avatar === '') peer.avatar = null;
-          else { const a = sanitizeUploadUrl(msg.avatar, ['avatars']); if (a) peer.avatar = a; else send(ws, { t: 'error', error: 'Invalid avatar url' }); }
+          else { const a = cleanAvatar(msg.avatar); if (a) peer.avatar = a; else send(ws, { t: 'error', error: 'Invalid avatar url' }); }
         }
         broadcast({ t: 'profile', peer: peerOut(peer) });
         if (old !== peer.name) systemChat(`${old} is now ${peer.name}`);
+        return;
+      }
+      case 'emote': {
+        if (msg.e === null) { // stop
+          if (peer.e) { peer.e = null; broadcast({ t: 'emote', id: peer.id, e: null }, peer.id); }
+          return;
+        }
+        const e = emoteById(msg.e);
+        if (!e) { send(ws, { t: 'error', error: 'Unknown emote' }); return; }
+        if (!client.emoteLimit()) return;
+        peer.e = e.loop ? e.id : null;
+        broadcast({ t: 'emote', id: peer.id, e: e.id }, peer.id);
         return;
       }
       case 'chat': {
