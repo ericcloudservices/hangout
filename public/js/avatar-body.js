@@ -849,10 +849,57 @@ function capeGeo(g) {
   g.tube([[-0.15, 1.18, -0.085], [0, 1.14, -0.152], [0.15, 1.18, -0.085]], [0.007, 0.007, 0.007], BRASS, 'chest', { seg: 6, n: 10 });
 }
 
+// Better armour, visible from afar. tier 1: gold edges and wide shoulders, 2: spikes, winged helmet and a gem, 3: runes that glow,
+// a crown of blades, great wings on the helmet and a ring of light behind the shoulders. Glowing parts use palette 1 (spec.glow).
+function finery(g, o, custom) {
+  const T = o.tier, gold = mat('#ffc94d', { me: 1, ro: 0.22 }), s = steel(), d = steel('#8f8f9c'), gl = tint('#ffffff', { gl: T > 2 ? 1.5 : 1 }), chestB = custom ? 'chest' : W.torso;
+  if (o.armor) {
+    // gold lines of the breastplate follow its surface
+    const line = (pts, r, m) => g.tube(pts.map(([x, y]) => [x, y, torsoZ(x, y) - 0.036]), r, m, chestB, { seg: 7, n: 12 });
+    for (const [, k] of SIDES) { line([[k * 0.012, 0.84], [k * 0.05, 0.99], [k * 0.1, 1.08], [k * 0.125, 1.16]], [0.008, 0.0095, 0.0095, 0.007], gold); if (T > 2) line([[k * 0.034, 0.83], [k * 0.075, 0.95], [k * 0.125, 1.03]], [0.004, 0.0065, 0.004], gl); }
+    if (T > 1) { const z = torsoZ(0, 1.09) - 0.05; g.ball([0, 1.09, z], [0.036, 0.046, 0.02], gl, 'chest', { seg: 12, seg2: 9 }); g.torus([0, 1.09, z + 0.006], 0.043, 0.0095, gold, 'chest', { s: [1, 1.24, 1], seg: 20, seg2: 7 }); }
+    if (!custom) for (const [n, k] of SIDES) {
+      const ax = k * S.shoulderX, lx = k * S.legX, B = (x, y) => ['chest', 0.35, `arm${n}`, 0.65];
+      // flared shoulder plate with a gold lip
+      g.loft([{ y: 1.2, rx: 0.075, rz: 0.09, x: ax + k * 0.012 }, { y: 1.215, rx: 0.105, rz: 0.12, x: ax + k * 0.024 }, { y: 1.243, rx: 0.062, rz: 0.08, x: ax + k * 0.012 }, { y: 1.253, rx: 0.01, rz: 0.01, x: ax }], s, B, { seg: 18 });
+      g.torus([ax + k * 0.024, 1.214, 0], 0.113, 0.0095, gold, B, { r: [Math.PI / 2, 0, 0], s: [0.94, 1.08, 1], seg: 24, seg2: 6 });
+      if (T > 1) {
+        const L = T > 2 ? 1.6 : 1;
+        for (const [px, pz, rz, rx] of [[0.052, 0, -0.75, 0], [0.036, -0.06, -0.5, -0.45], [0.036, 0.06, -0.5, 0.45]]) g.cyl([ax + k * (px + 0.03 * L), 1.245 + 0.028 * L, pz * 1.25], 0.02, 0.001, 0.105 * L, T > 2 ? gl : gold, B, { r: [rx, 0, k * rz], seg: 8 });
+        g.cyl([lx, 0.372, -0.1], 0.022, 0.001, 0.07, gold, W.leg(n), { r: [-1.2, 0, 0], seg: 8 });
+        g.cyl([ax + k * 0.06, 0.965, 0.04], 0.018, 0.001, 0.085, gold, `fore${n}`, { r: [0.9, 0, k * -0.7], seg: 8 });
+      }
+      if (T > 2) {   // glowing bands on gauntlets and greaves
+        g.torus([ax, 0.835, 0], 0.071, 0.006, gl, `fore${n}`, { r: [Math.PI / 2, 0, 0], seg: 18, seg2: 5 });
+        g.torus([lx, 0.245, 0], 0.089, 0.006, gl, `shin${n}`, { r: [Math.PI / 2, 0, 0], seg: 18, seg2: 5 });
+        g.tube([[lx, 0.3, -0.088], [lx, 0.2, -0.092], [lx, 0.13, -0.08]], [0.004, 0.0075, 0.003], gl, `shin${n}`, { seg: 6, n: 6 });
+      }
+    }
+    if (T > 2) {   // ring of light with rays, behind the shoulders and clear of the cape
+      const z = 0.3, y = 1.3;
+      g.torus([0, y, z], 0.33, 0.0105, gl, 'chest', { seg: 44, seg2: 6 }); g.torus([0, y, z], 0.285, 0.0055, gold, 'chest', { seg: 40, seg2: 5 });
+      for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, r = i % 2 ? 0.375 : 0.4, h = i % 2 ? 0.07 : 0.12; g.cyl([Math.sin(a) * r, y + Math.cos(a) * r, z], 0.013, 0.001, h, i % 2 ? gold : gl, 'chest', { r: [0, 0, -a], seg: 6 }); }
+      for (const [, k] of SIDES) g.tube([[k * 0.07, 1.17, 0.14], [k * 0.13, 1.19, 0.24], [k * 0.23, 1.075, z]], [0.012, 0.01, 0.007], gold, 'chest', { seg: 7, n: 8 });
+    }
+  }
+  if (o.helmet && T > 1) for (const [, k] of SIDES) {   // wings on the helmet
+    const n = T > 2 ? 5 : 3;
+    g.cyl([k * 0.252, 1.535, 0.01], 0.046, 0.038, 0.03, gold, 'helm', { r: [0, 0, k * -Math.PI / 2], seg: 16 });
+    for (let i = 0; i < n; i++) {
+      const a = 0.25 + i * 0.3, L = (T > 2 ? 0.44 : 0.27) * (1 - i * 0.13), x0 = k * (0.262 + i * 0.002), dy = Math.cos(a) * L, dz = Math.sin(a) * L;
+      g.tube([[x0, 1.545, 0.015], [x0 + k * 0.045, 1.545 + dy * 0.5, 0.015 + dz * 0.42], [x0 + k * 0.05, 1.545 + dy, 0.015 + dz]], [0.022, 0.034, 0.002], T > 2 && i === 0 ? gl : i % 2 ? d : gold, 'helm', { seg: 8, n: 10, flat: 0.3, up: [1, 0, 0] });
+    }
+  }
+  if (o.helmet && T > 2) {   // crown of blades
+    for (let i = 0; i < 7; i++) { const a = (i - 3) * 0.3, r = 0.232, h = 0.075 + 0.045 * (1 - Math.abs(i - 3) / 3); g.cyl([Math.sin(a) * r, 1.625 + h / 2, -Math.cos(a) * r * 0.97], 0.019, 0.001, h, i === 3 ? gl : gold, 'helm', { r: [0.12 * Math.cos(a), 0, -0.12 * Math.sin(a)], seg: 6 }); }
+    g.ball([0, 1.6, -0.243], [0.02, 0.026, 0.012], gl, 'helm', { seg: 10, seg2: 8 });
+  }
+}
+
 const outfitCache = new Map();
 /** Geometry of an outfit ({ helmet, armor, plume, cape }); custom = for an uploaded model (torso and head parts only). */
 export function outfitGeometry(o, custom = false) {
-  const key = [o.helmet || '', o.armor ? 1 : 0, o.plume && o.helmet ? 1 : 0, o.cape ? 1 : 0, custom ? 1 : 0].join('|');
+  const key = [o.helmet || '', o.armor ? 1 : 0, o.plume && o.helmet ? 1 : 0, o.cape ? 1 : 0, custom ? 1 : 0, o.tier || 0].join('|');
   let geo = outfitCache.get(key);
   if (!geo) {
     const g = new Geo();
@@ -860,6 +907,7 @@ export function outfitGeometry(o, custom = false) {
     if (o.plume && o.helmet) plumeGeo(g);
     if (o.armor) armour(g, custom);
     if (o.cape) capeGeo(g);
+    if (o.tier) finery(g, o, custom);
     geo = g.pos.length ? g.build() : null;
     outfitCache.set(key, geo);
   }

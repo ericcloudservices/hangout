@@ -63,7 +63,8 @@
           <li>Head shots do double damage and pay more.</li>
           <li>Out of ammo? Green ammo crates on every floor refill any gun.</li>
           <li>Find 3 fuses to switch on the power: lights, perks, traps and the workbench.</li>
-          <li>Every 5th round a boss comes. Leave the red circles before they fill up.</li>
+          <li>Shining boxes are bonuses. <b>Auto Aim</b> does the aiming for 20 seconds: just hold the mouse button.</li>
+          <li>Every 6th round a boss comes. Leave the red circles before they fill up.</li>
           <li>If you go down, a friend has 35 seconds to pick you up.</li>
         </ul>
       </div>
@@ -79,6 +80,7 @@
     <div id="resultBig" class="big"></div>
     <p id="resultText"></p>
     <div class="box"><table class="stats" id="stats"></table></div>
+    <p id="awards" class="muted"></p>
     <div class="row">
       <button id="again" class="go">Play again</button>
       <button id="toLobby" class="alt">Pick another map</button>
@@ -97,7 +99,7 @@
   // 1. Small helpers
   // ===========================================================================
   const B = 200;                                   // the maps float high above the hangout
-  const CS = 2, FH = 4, RH = 3.7, WT = 0.15;       // cell size, floor to floor, room height, half a wall
+  const CS = 3, FH = 4, RH = 3.7, WT = 0.15;       // cell size, floor to floor, room height, half a wall
   const DOOR_H = 3.0, SILL = 0.95, LINTEL = 2.75;
   const TAU = Math.PI * 2;
   const DN = ['E', 'S', 'W', 'N'], DX = [1, 0, -1, 0], DZ = [0, 1, 0, -1];
@@ -114,7 +116,7 @@
   let now = clock();
 
   // ===========================================================================
-  // 2. Maps. Each floor is a grid of 2 m cells; a letter is a room ("zone"), '.' is outside, '_' is open to the floor below.
+  // 2. Maps. Each floor is a grid of 3 m cells; a letter is a room ("zone"), '.' is outside, '_' is open to the floor below.
   //    Walls appear between different letters and to the outside. Lists cut doors, arches and windows into them.
   //    Positions are [floor, column, row, side of the cell]; stairs cover 3 cells and go up towards their direction.
   // ===========================================================================
@@ -214,9 +216,9 @@
       quest: [
         { k: 'fuse', n: 3, text: 'Find 3 fuses', hint: 'one on each floor' },
         { k: 'power', text: 'Put the fuses in the fuse box', hint: 'Crypt, down in the cellar' },
-        { k: 'souls', n: 25, text: 'Kill zombies near the altar', hint: 'Catacomb', at: [0, 8, 6.4], r: 9 },
-        { k: 'hold', n: 45, text: 'Play the old organ: stay in the light', hint: 'Music Room, upstairs', at: [2, 8, 1.6], r: 3.4 },
-        { k: 'exit', n: 6, text: 'The front door is open! Everyone to the Grand Hall to escape, or stay and fight', at: [1, 8, 9.25], r: 3.6 },
+        { k: 'souls', n: 25, text: 'Kill zombies near the altar', hint: 'Catacomb', at: [0, 8, 6.4], r: 12 },
+        { k: 'hold', n: 45, text: 'Play the old organ: stay in the light', hint: 'Music Room, upstairs', at: [2, 8, 1.6], r: 4.4 },
+        { k: 'exit', n: 6, text: 'The front door is open! Everyone to the Grand Hall to escape, or stay and fight', at: [1, 8, 9.25], r: 4.6 },
       ],
       exit: [1, 8, 9, 'S'],
       props: [
@@ -346,8 +348,8 @@
         { k: 'fuse', n: 3, text: 'Find 3 fuses', hint: 'tunnels, main hall, offices' },
         { k: 'power', text: 'Put the fuses in the pump room fuse box', hint: 'Flooded tunnels' },
         { k: 'valves', n: 3, text: 'Open the 3 drain valves', hint: 'tunnels, turbine hall, roof' },
-        { k: 'hold', n: 60, text: 'Call the rescue boat: stay near the antenna', hint: 'Roof', at: [3, 8, 5.4], r: 4 },
-        { k: 'exit', n: 6, text: 'The boat is here! Everyone to the pier gate in the Loading Dock to escape, or stay and fight', at: [1, 7.5, 8.25], r: 3.6 },
+        { k: 'hold', n: 60, text: 'Call the rescue boat: stay near the antenna', hint: 'Roof', at: [3, 8, 5.4], r: 5.5 },
+        { k: 'exit', n: 6, text: 'The boat is here! Everyone to the pier gate in the Loading Dock to escape, or stay and fight', at: [1, 7.5, 8.25], r: 4.6 },
       ],
       valves: [[0, 4, 4, 'N'], [1, 4, 4, 'W'], [3, 12, 8, 'S']],
       exit: [1, 7.5, 8, 'S'],
@@ -407,7 +409,8 @@
     medic: { n: 'Field Medic', cost: 1500, color: '#e8e8f0', info: 'heal and revive twice as fast' },
   };
   const PLANKS = 5, BLEED = 35, REVIVE = 3, MAX_ALIVE = 26;
-  const POWERUPS = { ammo: ['FULL AMMO', '#4fc3f7', '📦'], double: ['TWICE THE POINTS', '#ffd54f', '✖2'], purge: ['PURGE', '#9be15d', '☢'], insta: ['ONE-HIT KILLS', '#ff6b5a', '💀'], board: ['REPAIR CREW', '#c98a4a', '🔨'], cash: ['BONUS POINTS', '#ffe08a', '💰'] };
+  const POWERUPS = { ammo: ['FULL AMMO', '#4fc3f7', '📦'], double: ['TWICE THE POINTS', '#ffd54f', '✖2'], purge: ['PURGE', '#9be15d', '☢'], insta: ['ONE-HIT KILLS', '#ff6b5a', '💀'], board: ['REPAIR CREW', '#c98a4a', '🔨'], cash: ['BONUS POINTS', '#ffe08a', '💰'], aim: ['AUTO AIM', '#ff5ad1', '🎯'] };
+  const AIM_TIME = 20;
   const PU_KEYS = Object.keys(POWERUPS);
 
   // Zombie types. hp and speed are multiplied by the round; from = first round; w = how common.
@@ -415,19 +418,19 @@
   const TYPES = [
     { k: 'walker', n: 'Walker', hp: 1, sp: [1.5, 2.9], dmg: 40, from: 1, w: 10, size: 1.8, blood: '#8d0a0a', pts: 60, voice: ['groan', 1], colors: ['#5a6a48', '#4c5a6e', '#7a4646'],
       gear: { body: 'zombie', ragged: true, eyes: '#ffc23a' } },
-    { k: 'runner', n: 'Runner', hp: 0.75, sp: [4.3, 5.4], dmg: 32, from: 2, w: 4, size: 1.76, blood: '#a01010', pts: 70, voice: ['screech', 1], colors: ['#8a3b2c'], pose: 'charge', reach: 1.5, wind: 0.34,
+    { k: 'runner', n: 'Runner', hp: 0.75, sp: [3.9, 5.4], dmg: 32, from: 3, w: 4, size: 1.76, blood: '#a01010', pts: 70, voice: ['screech', 1], colors: ['#8a3b2c'], pose: 'charge', reach: 1.5, wind: 0.34,
       gear: { body: 'zombie', ragged: true, bulk: 0.8, skin: '#a8a383', eyes: '#ff3b1f' }, tip: 'Fast. Shoot it first.' },
-    { k: 'crawler', n: 'Crawler', hp: 0.7, sp: [2.3, 3.2], dmg: 28, from: 2, w: 3, size: 1.75, blood: '#5a0a18', pts: 80, voice: ['growl', 1.5], colors: ['#5b4a52'], pose: 'crawl', low: true, wind: 0.4,
+    { k: 'crawler', n: 'Crawler', hp: 0.7, sp: [2.1, 3.2], dmg: 28, from: 4, w: 3, size: 1.75, blood: '#5a0a18', pts: 80, voice: ['growl', 1.5], colors: ['#5b4a52'], pose: 'crawl', low: true, wind: 0.4,
       gear: { body: 'zombie', ragged: true, skin: '#7f8a6b', eyes: '#c8ff5a' }, tip: 'Low and hard to hit. Aim at the floor.' },
-    { k: 'burner', n: 'Burner', hp: 1.1, sp: [1.9, 3.1], dmg: 26, eff: 'burn', from: 3, w: 2, size: 1.84, blood: '#ff7a1a', pts: 90, voice: ['fire', 0.7], colors: ['#2e2320'],
+    { k: 'burner', n: 'Burner', hp: 1.1, sp: [1.9, 3.1], dmg: 26, eff: 'burn', from: 7, w: 2, size: 1.84, blood: '#ff7a1a', pts: 90, voice: ['fire', 0.7], colors: ['#2e2320'],
       gear: { body: 'zombie', ragged: true, skin: '#4a3028', glow: '#ff7a1a', eyes: '#ffe07a' }, tip: 'It sets you on fire and blows up when it dies. Keep your distance.' },
-    { k: 'spitter', n: 'Spitter', hp: 1.3, sp: [1.5, 2.3], dmg: 30, from: 4, w: 2, size: 1.78, blood: '#8fe03a', pts: 90, voice: ['spit', 0.7], colors: ['#66783a'], bulk: 1.35,
+    { k: 'spitter', n: 'Spitter', hp: 1.3, sp: [1.5, 2.3], dmg: 30, from: 8, w: 2, size: 1.78, blood: '#8fe03a', pts: 90, voice: ['spit', 0.7], colors: ['#66783a'], bulk: 1.35,
       gear: { body: 'zombie', fat: true, ragged: true, skin: '#9cc64e', glow: '#a8f04a', eyes: '#eaff9a' }, tip: 'It spits acid that burns on the floor. Keep moving.' },
-    { k: 'frost', n: 'Frost Zombie', hp: 1.5, sp: [1.6, 2.6], dmg: 30, eff: 'frost', from: 6, w: 2, size: 1.86, blood: '#a8e6ff', pts: 90, voice: ['freeze', 0.6], colors: ['#8fb4cc'],
+    { k: 'frost', n: 'Frost Zombie', hp: 1.5, sp: [1.6, 2.6], dmg: 30, eff: 'frost', from: 10, w: 2, size: 1.86, blood: '#a8e6ff', pts: 90, voice: ['freeze', 0.6], colors: ['#8fb4cc'],
       gear: { body: 'zombie', ragged: true, spikes: true, skin: '#c4ecfa', glow: '#a8ecff', eyes: '#ffffff' }, tip: 'Its touch slows you, then freezes you solid.' },
-    { k: 'shocker', n: 'Shocker', hp: 1.3, sp: [2.0, 3.3], dmg: 26, eff: 'shock', from: 7, w: 2, size: 1.84, blood: '#5ab8ff', pts: 100, voice: ['zap', 0.7], colors: ['#33415e'],
+    { k: 'shocker', n: 'Shocker', hp: 1.3, sp: [2.0, 3.3], dmg: 26, eff: 'shock', from: 13, w: 2, size: 1.84, blood: '#5ab8ff', pts: 100, voice: ['zap', 0.7], colors: ['#33415e'],
       gear: { body: 'zombie', ragged: true, spikes: true, skin: '#7f98c4', glow: '#5ad1ff', eyes: '#dff6ff' }, tip: 'Its lightning stuns you. Leave the blue circle.' },
-    { k: 'brute', n: 'Brute', hp: 7, sp: [1.7, 2.3], dmg: 60, eff: 'knock', from: 8, w: 0.8, size: 2.55, blood: '#6a0505', pts: 300, voice: ['roar', 1.1], colors: ['#565046'], reach: 2.1, wind: 0.8, arm: 0.45, bulk: 1.6, pad: 0.47, max: 2,
+    { k: 'brute', n: 'Brute', hp: 7, sp: [1.7, 2.3], dmg: 60, eff: 'knock', from: 14, w: 0.8, size: 2.55, blood: '#6a0505', pts: 300, voice: ['roar', 1.1], colors: ['#565046'], reach: 2.1, wind: 0.8, arm: 0.45, bulk: 1.6, pad: 0.47, max: 2,
       gear: { body: 'zombie', bulk: 1.6, armor: true, hunch: true, skin: '#8a9a72', metal: '#7b8088', eyes: '#ff7a3a' }, tip: 'Armored: shoot the head. Its slam throws you across the room.' },
     { k: 'hound', n: 'Grave Hound', hp: 0.55, sp: [4.9, 5.7], dmg: 24, from: 99, w: 0, size: 0.95, blood: '#7a0808', pts: 70, voice: ['growl', 1.2], colors: ['#3a2a28'], reach: 1.6, wind: 0.3, beast: true,
       gear: { body: 'beast', spikes: true, eyes: '#ff3a1a', glow: '#ff5a1a' }, tip: 'They arrive with lightning. Keep your back to a wall.' },
@@ -435,7 +438,7 @@
       gear: { body: 'zombie' } },
   ];
   const TI = {}; TYPES.forEach((t, i) => { TI[t.k] = i; });
-  // Boss looks and elements, taken in turn: round 5, 10, 15, 20, then again.
+  // Boss looks and elements, taken in turn: round 6, 12, 18, 24, then again.
   const BOSSES = [
     { n: 'The Gravekeeper', el: 'none', color: '#4a3f5c', blood: '#6a0505', gear: { body: 'zombie', bulk: 1.4, ragged: true, hunch: true, weapon: 'scythe', helmet: 'hood', cape: '#2e2440', skin: '#9aa88a', eyes: '#ff3a1a', glow: '#c04aff', metal: '#a8b0ba' }, call: 'raises the dead around it' },
     { n: 'The Furnace', el: 'burn', color: '#3a2620', blood: '#ff7a1a', gear: { body: 'zombie', bulk: 1.55, armor: true, spikes: true, weapon: 'mace', helmet: 'horned', skin: '#5a3426', eyes: '#ffe07a', glow: '#ff7a1a', metal: '#6a5048' }, call: 'rains fire' },
@@ -555,6 +558,7 @@
   // ===========================================================================
   const edgeOf = (cx, cz, side) => (side === 'E' ? ['V', cx + 1, cz] : side === 'W' ? ['V', cx, cz] : side === 'S' ? ['H', cz + 1, cx] : ['H', cz, cx]);
   const ek = (f, o, L, t) => `${f}${o}${L},${t}`;
+  const JAMB = 0.35;                                // how much a door frame takes from each side of its cell
 
   function compile(id) {
     const D = MAPS[id], w = D.w, h = D.h, F = D.floors.length, ox = -w * CS / 2, oz = -h * CS / 2;
@@ -613,10 +617,10 @@
     D.windows.forEach((at, i) => {
       const [f, cx, cz, side] = at, d = DN.indexOf(side), ledge = !!D.floors[f].open;
       cut(ledge ? 'ledge' : 'win', at, 1, { i });
-      const x = PX(cx + 0.5) + DX[d], z = PZ(cz + 0.5) + DZ[d];
+      const x = PX(cx + 0.5) + DX[d] * CS / 2, z = PZ(cz + 0.5) + DZ[d] * CS / 2;
       let far = 0, gy = fy[D.ground]; while (far < 4 && raw(f, cx + DX[d] * (far + 1), cz + DZ[d] * (far + 1)) === '.') far++;
       for (let g = D.ground; g < f; g++) if (raw(g, cx + DX[d], cz + DZ[d]) !== '.') gy = fy[g] + FH;
-      M.windows.push({ i, f, cx, cz, d, x, z, nx: DX[d], nz: DZ[d], y: fy[f], gy, climb: f > D.ground, far: Math.max(0.2, far * 2 - 1.5), ledge, out: [x + DX[d] * 0.75, z + DZ[d] * 0.75], inn: [x - DX[d] * 0.95, z - DZ[d] * 0.95] });
+      M.windows.push({ i, f, cx, cz, d, x, z, nx: DX[d], nz: DZ[d], y: fy[f], gy, climb: f > D.ground, far: clamp(far * CS - 1.5, 0.2, 6.5), ledge, out: [x + DX[d] * 0.75, z + DZ[d] * 0.75], inn: [x - DX[d] * 0.95, z - DZ[d] * 0.95] });
     });
 
     // ---- piece helpers
@@ -702,7 +706,7 @@
       const block = (a0, a1, b0, b1) => { wallSide(b, f, o, L, -1, a0, a1, b0, b1, st[0]); wallSide(b, f, o, L, 1, a0, a1, b0, b1, st[1]); shot(...on(o, L, -WT, WT, a0, a1, b0, b1)); };
       if (op.k === 'ledge') continue;
       if (op.k === 'win') {
-        const j = 0.25;
+        const j = 0.45;
         block(s0, s0 + j, y, top); block(s1 - j, s1, y, top); block(s0 + j, s1 - j, y, y + SILL); block(s0 + j, s1 - j, y + LINTEL, top);
         solid(b, ...on(o, L, -WT, WT, s0, s1, y, top));                         // players never fit through, whatever they try
         const tr = [null, (st[0] === ext ? st[1] : st[0]).trim];
@@ -711,7 +715,7 @@
         // broken glass in the corners
         for (const [s, yy, q] of [[s0 + j + 0.12, LINTEL - 0.14, 0.4], [s1 - j - 0.1, LINTEL - 0.2, -0.5], [s1 - j - 0.14, SILL + 0.12, 0.7]]) { const c = on(o, L, -0.01, 0.01, s - 0.13, s + 0.13, y + yy - 0.13, y + yy + 0.13); list(b).push({ shape: 'box', p: [(c[0] + c[3]) / 2, (c[1] + c[4]) / 2, (c[2] + c[5]) / 2], size: [c[3] - c[0], c[4] - c[1], c[5] - c[2]], rot: o === 'V' ? [q, 0, 0] : [0, 0, q], color: '#cfe8f4', opacity: 0.4 }); }
       } else if (!op.gate) {
-        const j = 0.2;
+        const j = JAMB;
         block(s0, s0 + j, y, top); block(s1 - j, s1, y, top); block(s0 + j, s1 - j, y + DOOR_H, top);
         for (const [a0, a1] of [[s0, s0 + j], [s1 - j, s1]]) solid(b, ...on(o, L, -WT, WT, a0, a1, y, top));
         const tr = [wood ? 'wood' : null, (st[0] === ext ? st[1] : st[0]).trim], m = { metal: !wood };
@@ -721,7 +725,7 @@
     }
     for (const d of M.doors) {
       const s0 = along(d.o, d.t), s1 = along(d.o, d.t + d.len), y = fy[d.f];
-      d.box = on(d.o, d.L, -0.12, 0.12, s0 + (d.gate ? 0 : 0.2), s1 - (d.gate ? 0 : 0.2), y, y + (d.gate ? 2.5 : DOOR_H)); d.wide = s1 - s0 - (d.gate ? 0 : 0.4); d.y = y;
+      d.box = on(d.o, d.L, -0.12, 0.12, s0 + (d.gate ? 0 : JAMB), s1 - (d.gate ? 0 : JAMB), y, y + (d.gate ? 2.5 : DOOR_H)); d.wide = s1 - s0 - (d.gate ? 0 : JAMB * 2); d.y = y;
       d.x = (d.box[0] + d.box[3]) / 2; d.z = (d.box[2] + d.box[5]) / 2;
     }
 
@@ -762,22 +766,29 @@
       return (shape, px, py, pz, sx, sy, sz, color, tex, more) => {
         const p = [x + px * c + pz * s, y + py, z - px * s + pz * c];
         if (shape === 'fire') { list(b).push(Object.assign({ shape: 'fire', p, size: sx }, sy ? { color: sy } : null, sz ? { light: true } : null)); return; }
-        if (shape === 'light') { list(b).push({ shape: 'light', p, intensity: sx, dist: sy, color }); return; }
+        if (shape === 'light') { const wide = b === 'lamps'; list(b).push({ shape: 'light', p, intensity: sx * (wide ? 1.6 : 1), dist: sy * (wide ? 1.4 : 1), color }); return; }
         const it = Object.assign({ shape, p, size: [sx, sy, sz], color }, tex ? { tex } : null, more);
         if (it.rot) it.rot = [it.rot[0], it.rot[1] + yaw, it.rot[2]]; else if (odd) it.size = [sz, sy, sx];
         list(b).push(it);
       };
     };
     M.adder = add;
-    const place = (name, f, x, z, q = 0, ...args) => {
+    /** Furniture keeps its distance to a wall it stands against; everything else spreads out with the room. The plans were drawn with 2 m cells. */
+    const spread = (f, o, c, other, half) => {
+      for (const L of [Math.floor(c), Math.ceil(c)]) { const gap = Math.abs(c - L) * 2 - half; if (gap <= 0.6 && ['wall', 'win', 'door', 'arch', 'par', 'ledge'].includes(M.kind(f, o, L, Math.floor(other)))) return (o === 'V' ? PX(L) : PZ(L)) + (c - L) * 2; }
+      return o === 'V' ? PX(c) : PZ(c);
+    };
+    const place = (name, f, cx, cz, q = 0, ...args) => {
       const P = PROPS[name]; if (!P) throw new Error('unknown prop ' + name);
+      if (name === 'rug') args = args.map((v) => v * 1.4);
+      const x = spread(f, 'V', cx, cz, (q % 2 ? P.d : P.w) / 2), z = spread(f, 'H', cz, cx, (q % 2 ? P.w : P.d) / 2);
       P.make(add('p' + f, x, fy[f], z, q * Math.PI / 2), rnd, ...args);
       block3(f, x, z, q % 2 ? P.d : P.w, q % 2 ? P.w : P.d, P.h, name);
     };
     const block3 = (f, x, z, bw, bd, bh, name) => { if (!(bh > 0)) return; const v = [x - bw / 2, fy[f], z - bd / 2, x + bw / 2, fy[f] + bh, z + bd / 2]; foot.push([f, v[0], v[2], v[3], v[5], name]); solid('p' + f, ...v); shot(...v); };
-    for (const [name, f, cx, cz, q, ...args] of D.props) place(name, f, PX(cx), PZ(cz), q, ...args);
+    for (const [name, f, cx, cz, q, ...args] of D.props) place(name, f, cx, cz, q, ...args);
     /** Spot in front of a wall: middle of an object `depth` deep that stands against that side of the cell. */
-    const wallSpot = (f, cx, cz, side, depth = 0) => { const d = DN.indexOf(side), k = 0.85 - depth / 2 - 0.02; return { f, y: fy[f], x: PX(cx + 0.5) + DX[d] * k, z: PZ(cz + 0.5) + DZ[d] * k, q: [3, 2, 1, 0][d], d }; };
+    const wallSpot = (f, cx, cz, side, depth = 0) => { const d = DN.indexOf(side), k = CS / 2 - 0.17 - depth / 2; return { f, y: fy[f], x: PX(cx + 0.5) + DX[d] * k, z: PZ(cz + 0.5) + DZ[d] * k, q: [3, 2, 1, 0][d], d }; };
     M.wallSpot = wallSpot;
     for (const [name, f, cx, cz, side] of D.wallProps) { const s = wallSpot(f, cx, cz, side); WALL_PROPS[name](add('p' + f, s.x, s.y, s.z, s.q * Math.PI / 2), rnd); }
 
@@ -817,28 +828,28 @@
     // =========================================================================
     // Walking grid: 1 m nodes per floor. nb[node * 4 + dir] is the next node (stairs link the floors), dr = door + 1 on that step.
     // =========================================================================
-    const NX = w * 2, NZ = h * 2, PF = NX * NZ, NN = PF * F;
+    const NX = w * CS, NZ = h * CS, C = (i) => Math.floor(i / CS), PF = NX * NZ, NN = PF * F;
     const nb = new Int32Array(NN * 4).fill(-1), dr = new Uint8Array(NN * 4), okN = new Uint8Array(NN), stN = new Int8Array(NN).fill(-1);
     const nid = (f, ix, iz) => (f < 0 || f >= F || ix < 0 || iz < 0 || ix >= NX || iz >= NZ ? -1 : f * PF + iz * NX + ix);
     for (let f = 0; f < F; f++) for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
-      const c = cell(f, ix >> 1, iz >> 1); if (c === '.' || c === '_') continue;
+      const c = cell(f, C(ix), C(iz)); if (c === '.' || c === '_') continue;
       const n = nid(f, ix, iz), x = ox + ix + 0.5, z = oz + iz + 0.5;
-      okN[n] = foot.some((q) => q[0] === f && x > q[1] - 0.05 && x < q[3] + 0.05 && z > q[2] - 0.05 && z < q[4] + 0.05) ? 0 : 1;
-      const S = stairCell.get(`${f},${ix >> 1},${iz >> 1}`); if (S) stN[n] = S.i;
+      okN[n] = foot.some((q) => q[0] === f && x > q[1] - 0.2 && x < q[3] + 0.2 && z > q[2] - 0.2 && z < q[4] + 0.2) ? 0 : 1;
+      const S = stairCell.get(`${f},${C(ix)},${C(iz)}`); if (S) stN[n] = S.i;
     }
-    M.addFoot = (f, x, z, bw, bd) => { for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) { const px = ox + ix + 0.5, pz = oz + iz + 0.5; if (Math.abs(px - x) < bw / 2 + 0.05 && Math.abs(pz - z) < bd / 2 + 0.05) okN[nid(f, ix, iz)] = 0; } };
+    M.addFoot = (f, x, z, bw, bd) => { for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) { const px = ox + ix + 0.5, pz = oz + iz + 0.5; if (Math.abs(px - x) < bw / 2 + 0.2 && Math.abs(pz - z) < bd / 2 + 0.2) okN[nid(f, ix, iz)] = 0; } };
     M.link = () => {
       nb.fill(-1); dr.fill(0);
       for (let f = 0; f < F; f++) for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
         const n = nid(f, ix, iz); if (!okN[n]) continue;
         for (let d = 0; d < 4; d++) {
-          const jx = ix + DX[d], jz = iz + DZ[d], m = nid(f, jx, jz), cx = ix >> 1, cz = iz >> 1;
+          const jx = ix + DX[d], jz = iz + DZ[d], m = nid(f, jx, jz), cx = C(ix), cz = C(iz);
           if (m < 0) continue;
-          if ((jx >> 1) === cx && (jz >> 1) === cz) { if (okN[m]) nb[n * 4 + d] = m; continue; }
+          if (C(jx) === cx && C(jz) === cz) { if (okN[m]) nb[n * 4 + d] = m; continue; }
           const [o, L, t] = edgeOf(cx, cz, DN[d]), k = M.kind(f, o, L, t), op = open.get(ek(f, o, L, t));
           if (k !== 'none' && k !== 'arch' && k !== 'door') continue;
           let to = okN[m] ? m : -1;
-          const hole = holeCell.get(`${f},${jx >> 1},${jz >> 1}`);
+          const hole = holeCell.get(`${f},${C(jx)},${C(jz)}`);
           if (hole && d === (hole.d + 2) % 4) to = nid(f - 1, jx, jz);         // down the stairs
           if (to < 0 || !okN[to]) continue;
           nb[n * 4 + d] = to; if (k === 'door') dr[n * 4 + d] = op.i + 1;
@@ -858,7 +869,7 @@
         for (let f = F - 1; f >= 0; f--) {
           if (y < fy[f] - 0.7) continue;
           const n = nid(f, ix, iz); if (n >= 0 && okN[n]) return n;
-          if (cell(f, ix >> 1, iz >> 1) === '_') continue;
+          if (cell(f, C(ix), C(iz)) === '_') continue;
           let best = -1, bd = 9;
           for (let r = -3; r <= 3; r++) for (let q = -3; q <= 3; q++) { const m = nid(f, ix + q, iz + r); if (m < 0 || !okN[m]) continue; const d = Math.hypot(N.x(m) - x, N.z(m) - z); if (d < bd) { bd = d; best = m; } }
           if (best >= 0) return best;
@@ -901,14 +912,14 @@
     stand(station('bench', D.bench, 0.8), 1.8, 0.8, 1);
     station('fusebox', D.fusebox, 0.2);
     M.crateSpots = D.crates.map((at, i) => { const s = station('crate', at, 0.8, { i }); stand(s, 1.7, 0.8, 0.9); return s; });
-    M.traps = D.traps.map((t, i) => { const a = M.arches[t.arch], o = a.o, s0 = along(o, a.t), s1 = along(o, a.t + a.len), bx = on(o, a.L, -0.55, 0.55, s0 + 0.2, s1 - 0.2, fy[a.f], fy[a.f] + DOOR_H); station('trap', t.at, 0.15, { i, trap: t.kind }); return { i, kind: t.kind, box: bx, o, f: a.f }; });
+    M.traps = D.traps.map((t, i) => { const a = M.arches[t.arch], o = a.o, s0 = along(o, a.t), s1 = along(o, a.t + a.len), bx = on(o, a.L, -0.55, 0.55, s0 + JAMB, s1 - JAMB, fy[a.f], fy[a.f] + DOOR_H); station('trap', t.at, 0.15, { i, trap: t.kind }); return { i, kind: t.kind, box: bx, o, f: a.f }; });
     if (D.valves) M.valves = D.valves.map((at, i) => station('valve', at, 0.25, { i }));
     M.digs = D.digs.map(([f, cx, cz], i) => ({ i, f, x: PX(cx), z: PZ(cz), y: fy[f] }));
     M.fuses = D.fuses.map((set) => set.map(([f, cx, cz]) => ({ f, x: PX(cx), z: PZ(cz), y: fy[f] })));
     M.quest = D.quest.map((q) => (q.at ? Object.assign({}, q, { p: [PX(q.at[1]), fy[q.at[0]], PZ(q.at[2])] }) : q));
     { // the way out: a big double door in the outer wall
       const [f, cx, cz, side] = D.exit, d = DN.indexOf(side), x = PX(cx + (Number.isInteger(cx) && side !== 'E' && side !== 'W' ? 0 : 0.5)), xx = side === 'S' || side === 'N' ? PX(cx) + (Number.isInteger(cx) ? 0 : CS / 2) : x;
-      const s = { f, y: fy[f], x: (Number.isInteger(cx) ? PX(cx) : PX(Math.floor(cx) + 0.5)) + DX[d] * 0.83, z: PZ(cz + 0.5) + DZ[d] * 0.83, q: [3, 2, 1, 0][d] }; void xx;
+      const s = { f, y: fy[f], x: (Number.isInteger(cx) ? PX(cx) : PX(Math.floor(cx) + 0.5)) + DX[d] * (CS / 2 - 0.17), z: PZ(cz + 0.5) + DZ[d] * (CS / 2 - 0.17), q: [3, 2, 1, 0][d] }; void xx;
       const a = add('p' + f, s.x, s.y, s.z, s.q * Math.PI / 2), c = wood ? '#7a5232' : '#5f7a86', t = wood ? 'wood' : 'metal';
       a('box', 0, 1.35, 0.03, 1.9, 2.7, 0.06, c, t); for (const q of [-0.96, 0.96]) a('box', q, 1.4, 0.06, 0.16, 2.8, 0.14, wood ? '#d0a45c' : '#c98a2c'); a('box', 0, 2.8, 0.06, 2.1, 0.2, 0.16, wood ? '#d0a45c' : '#c98a2c'); a('box', 0, 1.35, 0.07, 0.04, 2.6, 0.02, '#1c1612');
       for (const q of [-0.45, 0.45]) { a('box', q, 1.9, 0.07, 0.6, 1.0, 0.03, wood ? '#8f6642' : '#7c98a4', t); a('box', q, 0.7, 0.07, 0.6, 0.9, 0.03, wood ? '#8f6642' : '#7c98a4', t); a('sphere', q * 0.25, 1.15, 0.1, 0.08, 0.08, 0.08, '#e0bd68', null, MT); }
@@ -918,7 +929,7 @@
     for (const v of M.windows) v.n = N.at(v.inn[0], v.y, v.inn[1]);
     for (const v of M.digs) v.n = N.at(v.x, v.y, v.z);
     const s0 = [];
-    for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) if (raw(D.ground, x, z) === D.start) for (const [a, c] of [[0.25, 0.25], [0.75, 0.75]]) { const n = nid(D.ground, x * 2 + (a > 0.5 ? 1 : 0), z * 2 + (c > 0.5 ? 1 : 0)); if (okN[n] && N.st[n] < 0 && cell(D.ground, x, z) === D.start) s0.push(n); }
+    for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) if (raw(D.ground, x, z) === D.start) for (const q of [0, CS - 1]) { const n = nid(D.ground, x * CS + q, z * CS + q); if (okN[n] && N.st[n] < 0 && cell(D.ground, x, z) === D.start) s0.push(n); }
     M.spawns = s0;
     if (D.floors[0].wet) M.water = { f: 0, y: fy[0] + 0.32, rects: rects(0, (x, z) => (cell(0, x, z) === '.' ? null : 'w')) };
     return M;
@@ -937,7 +948,7 @@
       for (let i = -R; i <= R; i += 1) for (const [x, z] of [[i, -R], [i, R], [-R, i], [R, i]]) { if (z === R && Math.abs(x) < 3) continue; const a = add(b, x, y, z, 0); a('box', 0, 0.8, 0, 0.05, 1.6, 0.05, '#3a3e46', null, { metal: true }); a('cone', 0, 1.7, 0, 0.12, 0.24, 0.12, '#3a3e46'); }
       for (const q of [0.4, 1.3]) for (const [x, z, sx, sz] of [[0, -R, 2 * R, 0.06], [0, R, 2 * R, 0.06], [-R, 0, 0.06, 2 * R], [R, 0, 0.06, 2 * R]]) vis(b, x - sx / 2, y + q, z - sz / 2, x + sx / 2, y + q + 0.06, z + sz / 2, [null, '#3a3e46']);
       for (let i = 0; i < 46; i++) {
-        const t = i * 2.399, d = 25 + (i * 7) % 26, x = Math.cos(t) * d, z = Math.sin(t) * d; if (Math.abs(x) < 4 && z > 0) continue;
+        const t = i * 2.399, d = 25 + (i * 7) % 26, x = Math.cos(t) * d, z = Math.sin(t) * d; if (Math.abs(x) < 4 && z > 0 || Math.abs(x) < X1 + 1.8 && Math.abs(z) < Z1 + 1.8) continue;
         const a = add(b, x, y, z, rnd() * 6);
         if (i % 3 === 0) { a('taper', 0, 1.8, 0, 0.6, 3.6, 0.6, '#5a4a3e', 'wood'); for (let k = 0; k < 7; k++) { const q = k * 0.9, l = 1.4 + rnd() * 1.4; a('taper', Math.cos(q) * l * 0.36, 2.6 + k * 0.28 + l * 0.3, Math.sin(q) * l * 0.36, 0.16, l, 0.16, '#5a4a3e', null, { rot: [Math.sin(q) * 0.9, 0, -Math.cos(q) * 0.9] }); } }
         else if (i % 3 === 1) { a('box', 0, 0.5, 0, 0.7, 1.0, 0.16, '#a8a59c', 'stone', { rot: [0.08, 0, 0.06] }); a('cylinder', 0, 1.0, 0, 0.7, 0.16, 0.7, '#a8a59c', 'stone', { rot: [Math.PI / 2 + 0.08, 0, 0] }); a('box', 0, 0.05, 0.9, 0.9, 0.16, 1.6, '#8a7a5a', 'dirt'); }
@@ -948,7 +959,7 @@
     } else {
       vis(b, -far, y - 0.9, south, far, y - 0.8, south + 90, ['water', '#4f98a8']);
       for (let x = -40; x <= 40; x += 4) { const a = add(b, x, y, south - 0.6, 0); a('cylinder', 0, 0.3, 0, 0.35, 0.8, 0.35, '#3a4248', null, { metal: true }); a('cylinder', 0, -0.6, 0.7, 0.4, 2.2, 0.4, '#6e5a44', 'wood'); }
-      for (const [x, z, r, c, n] of [[-26, 12, 0.2, '#a4553c', 2], [-24, -8, 1.5, '#4a7a9a', 3], [27, 2, 0.1, '#c98a2c', 2], [25, -16, 1.2, '#5a8a5a', 1], [-28, 24, 0, '#7a5a8a', 1], [30, 16, 1.6, '#a4553c', 2]]) for (let k = 0; k < n; k++) { const a = add(b, x, y + k * 2.45, z, r + k * 0.05); a('box', 0, 1.2, 0, 6, 2.4, 2.4, k % 2 ? '#8a9298' : c, 'metal'); }
+      for (const [x, z, r, c, n] of [[-26, 12, 0.2, '#a4553c', 2], [-24, -8, 1.5, '#4a7a9a', 3], [27, 2, 0.1, '#c98a2c', 2], [25, -16, 1.2, '#5a8a5a', 1], [-28, 24, 0, '#7a5a8a', 1], [30, 16, 1.6, '#a4553c', 2]]) for (let k = 0; k < n; k++) { const a = add(b, x + Math.sign(x) * 5, y + k * 2.45, z, r + k * 0.05); a('box', 0, 1.2, 0, 6, 2.4, 2.4, k % 2 ? '#8a9298' : c, 'metal'); }
       // harbor cranes and a lighthouse
       for (const [x, z] of [[-34, 20], [36, 22]]) { const a = add(b, x, y, z, 0); for (const q of [-3, 3]) for (const v of [-2, 2]) a('box', q, 6, v, 0.6, 12, 0.6, '#c98a2c', null, { metal: true }); a('box', 0, 12.4, 0, 7.4, 1, 5, '#c98a2c', 'metal'); a('box', 0, 15, 6, 1.2, 1.2, 30, '#c98a2c', 'metal'); a('box', 0, 14, -2, 3, 3, 3, '#8a9298', 'metal'); a('cylinder', 0, 8, 16, 0.08, 13, 0.08, '#2a3036'); a('sphere', 0, 16, 20, 0.6, 0.6, 0.6, '#ff4a3a', null, { glow: true }); }
       const a = add(b, 48, y - 1, 58, 0); a('taper', 0, 9, 0, 7, 18, 7, '#e4ddd0', 'brick'); for (const q of [5, 11]) a('cylinder', 0, q, 0, 6.2 - q * 0.1, 2, 6.2 - q * 0.1, '#b8402e', 'brick'); a('cylinder', 0, 19, 0, 3.6, 2, 3.6, '#ffe9a8', null, { glow: true }); a('cone', 0, 21, 0, 5, 2.4, 5, '#b8402e');
@@ -1120,7 +1131,7 @@
   }
   function plankParts(w, n) {
     const P = [], v = w.nx !== 0;
-    for (let k = 0; k < n; k++) { const tilt = ((k * 37 + w.i * 11) % 7 - 3) * 0.05, y = SILL + 0.2 + k * 0.36, c = k % 2 ? '#a5774a' : '#8f6640'; P.push({ shape: 'box', p: [w.nx * -0.2, y, w.nz * -0.2], size: v ? [0.06, 0.24, 1.86] : [1.86, 0.24, 0.06], rot: v ? [tilt, 0, 0] : [0, 0, tilt], color: c, tex: 'wood' }); for (const s of [-0.8, 0.8]) P.push({ shape: 'box', p: [w.nx * -0.24 + (v ? 0 : s), y, w.nz * -0.24 + (v ? s : 0)], size: [0.05, 0.05, 0.05], color: '#4a4e54', metal: true }); }
+    for (let k = 0; k < n; k++) { const tilt = ((k * 37 + w.i * 11) % 7 - 3) * 0.05, y = SILL + 0.2 + k * 0.36, c = k % 2 ? '#a5774a' : '#8f6640'; P.push({ shape: 'box', p: [w.nx * -0.2, y, w.nz * -0.2], size: v ? [0.06, 0.24, CS - 0.54] : [CS - 0.54, 0.24, 0.06], rot: v ? [tilt, 0, 0] : [0, 0, tilt], color: c, tex: 'wood' }); for (const s of [-0.8, 0.8]) P.push({ shape: 'box', p: [w.nx * -0.24 + (v ? 0 : s), y, w.nz * -0.24 + (v ? s : 0)], size: [0.05, 0.05, 0.05], color: '#4a4e54', metal: true }); }
     return P;
   }
 
@@ -1319,11 +1330,13 @@
   // ===========================================================================
   // 8. Host simulation. Runs on one computer only; everybody sees it through the snapshots.
   // ===========================================================================
-  const walkerHp = (r) => (r < 10 ? 100 + 80 * (r - 1) : 740 * Math.pow(1.1, r - 9));
+  // Everything gets harder in small steps: health, speed, number and strength of the zombies.
+  const walkerHp = (r) => (r < 13 ? 100 + 40 * (r - 1) : 540 * Math.pow(1.075, r - 12));
+  const hitK = (r) => Math.min(1, 0.6 + 0.03 * r);
   const hpOf = (ty, r, hard, n) => Math.round((ty === TI.boss ? walkerHp(r) * 10 * (1 + 0.6 * (n - 1)) : walkerHp(r) * TYPES[ty].hp * (TYPES[ty].k === 'brute' ? 0.6 * (1 + 0.35 * (n - 1)) : 1)) * (hard ? 1.35 : 1));
-  const speedOf = (ty, id, r, hard) => { const [a, b] = TYPES[ty].sp, k = clamp((r - 1) / 9 + (hard ? 0.35 : 0) + ((id * 7919) % 100) / 100 * 0.45 - 0.1, 0, 1.15); return a + (b - a) * k; };
-  const isHounds = (r) => r % 5 === 4, isBoss = (r) => r % 5 === 0;
-  const BREAK = 12, ROLL = 3, OFFER = 12;
+  const speedOf = (ty, id, r, hard) => { const [a, b] = TYPES[ty].sp, k = clamp((r - 1) / 20 + (hard ? 0.35 : 0) + ((id * 7919) % 100) / 100 * 0.45 - 0.1, 0, 1.15); return a + (b - a) * k; };
+  const isHounds = (r) => r % 6 === 5, isBoss = (r) => r % 6 === 0;
+  const BREAK = 16, ROLL = 3, OFFER = 12;
   const party = () => game.players.filter((p) => plState(p.id));
   const standing = () => party().filter((p) => { const s = plState(p.id); return !s.d && players[p.id] && players[p.id].p[1] > B - 20; });
 
@@ -1333,7 +1346,7 @@
       lag: {},                                       // how long a message takes to each player
       r: 0, ph: 'break', pt: 14, q: [], z: new Map(), nid: 1, uid: (Date.now() % 1e5) * 100, spawnT: 0, ev: [], eid: (Date.now() % 1e6) * 10, seq: 0, pw: 0, dr: M.doors.map(() => 0), pl: M.windows.map(() => PLANKS),
       ob: [0, 0, 3], fz: D.fuses.map((s) => Math.floor(Math.random() * s.length)), fg: 0, vm: 0, cr: { spot: Math.floor(Math.random() * 2) * 2 % M.crateSpots.length, st: 0, by: '', gun: '', t: 0, uses: 0 },
-      tr: M.traps.map(() => [0, 0, '']), pu: [], po: [], db: 0, ins: 0, drops: 0, boss: null, bossN: 0, seen: 1, sendT: 0, fieldT: 0, area: [], lose: 0, prog: 0, started: now,
+      tr: M.traps.map(() => [0, 0, '']), pu: [], po: [], db: 0, ins: 0, aim: 0, bag: [], drops: 0, boss: null, bossN: 0, seen: 1, sendT: 0, fieldT: 0, area: [], lose: 0, prog: 0, started: now,
     };
     hostNav();
     for (let i = 0; i < M.windows.length; i++) if (M.windows[i].ledge) H.pl[i] = 0;
@@ -1346,7 +1359,7 @@
     newHost();
     const s = S;
     Object.assign(H, { r: s.r, ph: s.ph, pt: s.pt, nid: s.ni, eid: Math.max(H.eid, lastEid + 1), seq: s.q, pw: s.pw, dr: [...s.dr].map(Number), pl: [...s.pl].map(Number), ob: s.ob.slice(), fz: s.fz.slice(), fg: s.fg, vm: s.vm,
-      cr: { spot: s.cr[0], st: s.cr[1], by: s.cr[2], gun: s.cr[3], t: s.cr[4], uses: 0 }, tr: s.tr.map((a) => a.slice()), db: s.db, ins: s.in, seen: s.sn, bossN: s.bs ? s.bs[2] : Math.floor(s.r / 5) % BOSSES.length,
+      cr: { spot: s.cr[0], st: s.cr[1], by: s.cr[2], gun: s.cr[3], t: s.cr[4], uses: 0 }, tr: s.tr.map((a) => a.slice()), db: s.db, ins: s.in, aim: s.ai || 0, seen: s.sn, bossN: s.bs ? s.bs[2] : Math.floor(s.r / 6) % BOSSES.length,
       q: [...s.sq].map((c) => parseInt(c, 36)), pu: s.pu.map(([id, k, x, y, z, left]) => ({ id, k, p: [x / 100, B + y / 100, z / 100], t: left })), po: s.po.map(([id, k, x, y, z, r, left]) => ({ id, k, p: [x / 100, B + y / 100, z / 100], r: r / 100, t: left })) });
     H.dr.forEach((o, i) => { M.nav.doorOpen[i] = !!o; });
     for (const [id, ty, x, y, z, yaw, hp, st, fl, win] of s.z) {
@@ -1370,14 +1383,14 @@
 
   /** Which zombies come this round. New types arrive one at a time and are announced. */
   function planRound(r) {
-    const n = Math.max(1, party().length), count = Math.round((6 + 3.2 * (r - 1) + 0.12 * (r - 1) * (r - 1)) * (1 + 0.55 * (n - 1)) * (G.hard ? 1.2 : 1));
+    const n = Math.max(1, party().length), count = Math.round((6 + 1.9 * (r - 1) + 0.05 * (r - 1) * (r - 1)) * (1 + 0.55 * (n - 1)) * (G.hard ? 1.2 : 1));
     const out = [];
-    if (isHounds(r)) { for (let i = 0; i < Math.round((6 + r * 0.9) * (1 + 0.5 * (n - 1))); i++) out.push(TI.hound); return out; }
+    if (isHounds(r)) { for (let i = 0; i < Math.round((4 + r * 0.6) * (1 + 0.5 * (n - 1))); i++) out.push(TI.hound); return out; }
     const list = TYPES.map((t, i) => [t, i]).filter(([t]) => t.w && t.from <= r), total = list.reduce((s, [t]) => s + t.w, 0);
     const brutes = { n: 0 };
     for (let i = 0; i < Math.min(140, isBoss(r) ? Math.round(count * 0.6) : count); i++) {
       let q = Math.random() * total, k = TI.walker; for (const [t, j] of list) { q -= t.w; if (q <= 0) { k = j; break; } }
-      if (k === TI.brute && ++brutes.n > 1 + Math.floor((r - 8) / 3)) k = TI.runner;
+      if (k === TI.brute && ++brutes.n > 1 + Math.floor((r - 14) / 4)) k = TI.runner;
       out.push(k);
     }
     for (const [t, i] of list) if (t.from === r) for (let k = 0; k < (t.k === 'brute' ? 1 : 3); k++) out[Math.min(out.length - 1, 1 + k * 3)] = i;      // show what is new early on
@@ -1386,7 +1399,7 @@
   }
   function startRound(r) {
     H.r = r; H.ph = 'wave'; H.pt = 0; H.q = planRound(r); H.spawnT = 1.5; H.drops = 0; H.boss = null;
-    if (isBoss(r)) H.bossN = (r / 5 - 1) % BOSSES.length;
+    if (isBoss(r)) H.bossN = (r / 6 - 1) % BOSSES.length;
     ev('round', r, isBoss(r) ? 'boss' : isHounds(r) ? 'hounds' : '');
     TYPES.forEach((t, i) => { if (H.q.includes(i) && !(H.seen & (1 << i))) { H.seen |= 1 << i; if (t.k !== 'boss') ev('new', i); } });
   }
@@ -1404,7 +1417,7 @@
     const N = M.nav, e = makeZombie(ty), near = [];
     if (ty === TI.hound || ty === TI.boss) {
       // out of thin air, some distance away, in a place that is connected
-      const lo = ty === TI.boss ? 7 : 8, hi = ty === TI.boss ? 16 : 18, c = [];
+      const lo = ty === TI.boss ? 9 : 10, hi = ty === TI.boss ? 22 : 24, c = [];
       for (let n = 0; n < N.NN; n++) if (H.dist[n] >= lo && H.dist[n] <= hi && N.st[n] < 0) { let free = 0; for (let d = 0; d < 4; d++) if (N.go(n, d) >= 0) free++; if (free >= (ty === TI.boss ? 4 : 3)) c.push(n); }
       if (!c.length) return false;
       const n = pick(c); Object.assign(e, { n, x: N.x(n), z: N.z(n), st: 'h', t: ty === TI.boss ? 1.6 : 0.7 }); e.y = N.y(n, e.x, e.z);
@@ -1470,8 +1483,8 @@
   }
 
   // ---- hurting
-  function strike(pid, dmg, eff, e) { ev('hit', pid, Math.round(dmg * (G.hard ? 1.35 : 1)), eff || '', r2(e.x), r2(e.z), e.id); }
-  function areaHit(p, r, dmg, eff, skip) { ev('area', p, r, Math.round(dmg * (G.hard ? 1.3 : 1)), eff, skip || 0); }
+  function strike(pid, dmg, eff, e) { ev('hit', pid, Math.round(dmg * hitK(H.r) * (G.hard ? 1.35 : 1)), eff || '', r2(e.x), r2(e.z), e.id); }
+  function areaHit(p, r, dmg, eff, skip) { ev('area', p, r, Math.round(dmg * hitK(H.r) * (G.hard ? 1.3 : 1)), eff, skip || 0); }
   function warn(p, r, dur, el) { ev('warn', p, r, dur, EL_COL[el] || el); }
   const soon = (t, fn) => H.area.push([t, fn]);
   function addPool(k, p, r, t) { if (H.po.length > 14) H.po.shift(); H.po.push({ id: H.uid++, k, p, r, t }); }
@@ -1490,12 +1503,18 @@
     if (T.k === 'burner') { const p = P3(e, 0.1); warn(p, 2.7, 0.55, 'burn'); soon(0.55, () => { ev('boom', p, 'burn'); areaHit(p, 2.7, 38, 'burn'); for (const o of H.z.values()) if (o.st !== 'x' && Math.hypot(o.x - p[0], o.z - p[2]) < 2.9 && Math.abs(o.y - p[1]) < 2) hurtZombie(o, walkerHp(H.r) * 0.6, by, 8); addPool('fire', p, 1.2, 3); }); }
     if (T.k === 'frost') { ev('boom', P3(e, 0.1), 'frost'); addPool('ice', P3(e, 0), 1.7, 5); }
     if (T.k === 'spitter') { ev('boom', P3(e, 0.3), 'acid'); addPool('acid', P3(e, 0), 1.3, 4); }
-    if (e === H.boss) { ev('bossdead', P3(e)); H.boss = null; drop('ammo', e); drop(pick(['cash', 'double', 'insta']), { x: e.x + 1, y: e.y, z: e.z + 0.6 }); for (const o of H.z.values()) if (o.st !== 'x' && o.fl0) kill(o, '', 32); }
+    if (e === H.boss) { ev('bossdead', P3(e)); H.boss = null; drop('ammo', e); drop(pick(['cash', 'double', 'insta', 'aim', 'aim']), { x: e.x + 1, y: e.y, z: e.z + 0.6 }); for (const o of H.z.values()) if (o.st !== 'x' && o.fl0) kill(o, '', 32); }
     else if (T.k === 'hound' && !H.q.length && ![...H.z.values()].some((o) => o.st !== 'x')) drop('ammo', e);
-    else if (H.drops < 4 && Math.random() < 0.035 + (T.k === 'brute' ? 0.6 : 0)) { H.drops++; drop(pick(PU_KEYS), e); }
+    // at least one bonus in every round
+    else if (H.drops < 4 && (Math.random() < 0.05 + (T.k === 'brute' ? 0.6 : 0) || (!H.drops && H.q.length + alive() <= 2))) { H.drops++; drop(nextDrop(), e); }
     // souls for the altar
     const q = M.quest[H.ob[0]];
     if (q && q.k === 'souls' && Math.hypot(e.x - q.p[0], e.z - q.p[2]) < q.r && Math.abs(e.y - q.p[1]) < 2) { ev('soul', P3(e, 1), q.p); H.ob[1]++; if (H.ob[1] >= q.n) nextQuest(); }
+  }
+  /** Every kind of bonus comes once before one comes again; auto aim is one of the first two. */
+  function nextDrop() {
+    if (!H.bag.length) { H.bag = PU_KEYS.map((k) => [k === 'aim' ? Math.random() * 0.25 : Math.random(), k]).sort((a, b) => b[0] - a[0]).map((x) => x[1]); }
+    return H.bag.pop();
   }
   function drop(k, e) { const n = M.nav.at(e.x, e.y + 0.3, e.z); if (n < 0) return; H.pu.push({ id: H.uid++, k: PU_KEYS.indexOf(k), p: [clamp(e.x, M.nav.x(n) - 0.4, M.nav.x(n) + 0.4), M.nav.y(n, e.x, e.z), clamp(e.z, M.nav.z(n) - 0.4, M.nav.z(n) + 0.4)], t: 25 }); }
 
@@ -1518,7 +1537,7 @@
       case 't': {
         for (const p of standing()) { const q = players[p.id].p; if (Math.hypot(q[0] - w.x, q[2] - w.z) < 1.5 && Math.abs(q[1] - w.y) < 1.5 && e.cd <= 0) { e.cd = 1.6; strike(p.id, T.dmg * 0.6, '', e); break; } }
         if (e.t > 0) return;
-        if (H.pl[e.win] > 0) { H.pl[e.win]--; e.t = Math.max(0.55, (T.k === 'brute' ? 0.4 : 1.15) - H.r * 0.03); return; }
+        if (H.pl[e.win] > 0) { H.pl[e.win]--; e.t = Math.max(0.55, (T.k === 'brute' ? 0.4 : 1.4) - H.r * 0.025); return; }
         if ([...H.z.values()].some((o) => o !== e && o.win === e.win && o.st === 'c')) { e.t = 0.2; return; }
         e.st = 'c'; e.t = 0.95; e.cx = e.x; e.cz = e.z; e.cy = e.y; return;
       }
@@ -1562,7 +1581,7 @@
     if (now - e.pt > 1.1) {
       const went = Math.hypot(e.x - e.px, e.z - e.pz); e.pt = now; e.px = e.x; e.pz = e.z;
       if (went < 0.25 && d > reach && sp > 0) { e.still++; e.nudge = 0.5; e.wt = 0; if (e.still === 4) { let m = -1, b = dN; for (let k = 0; k < 4; k++) { const o = N.go(e.n, k); if (o >= 0 && H.dist[o] < b) { b = H.dist[o]; m = o; } } if (m >= 0) { e.n = m; e.x = N.x(m); e.z = N.z(m); e.y = N.y(m, e.x, e.z); } } if (e.still > 7) recycle(e); H.stuck = (H.stuck || 0) + 1; } else e.still = 0;
-      if (dN > 75 && e !== H.boss && Math.random() < 0.3) recycle(e);
+      if (dN > 100 && e !== H.boss && Math.random() < 0.3) recycle(e);
     }
   }
   /** Attacks from a distance and other tricks. Returns true when one has started. */
@@ -1649,8 +1668,8 @@
     const due = H.area.filter((a) => (a[0] -= dt) <= 0); if (due.length) { H.area = H.area.filter((a) => a[0] > 0); for (const a of due) a[1](); }
     if (H.ph === 'break') { H.pt -= dt; if (H.pt <= 0) startRound(H.r + 1); }
     else {
-      H.spawnT -= dt; const n = alive(), cap = Math.min(MAX_ALIVE, 7 + H.r * 2 + 3 * party().length);
-      if (H.q.length && n < cap && H.spawnT <= 0 && H.srcN) { const ty = H.q.shift(); if (!spawnOne(ty)) H.q.push(ty); H.spawnT = Math.max(0.35, (2.2 - H.r * 0.11) / (1 + 0.25 * (party().length - 1))) * (G.hard ? 0.75 : 1); }
+      H.spawnT -= dt; const n = alive(), cap = Math.min(MAX_ALIVE, Math.round(5 + H.r * 1.1 + 3 * party().length));
+      if (H.q.length && n < cap && H.spawnT <= 0 && H.srcN) { const ty = H.q.shift(); if (!spawnOne(ty)) H.q.push(ty); H.spawnT = Math.max(0.45, (2.7 - H.r * 0.08) / (1 + 0.25 * (party().length - 1))) * (G.hard ? 0.75 : 1); }
       if (!H.q.length && !n) endRound();
     }
     const list = [];
@@ -1674,7 +1693,7 @@
       if (got) { powerUp(PU_KEYS[u.k], got, u.p); H.pu.splice(H.pu.indexOf(u), 1); } else if (u.t <= 0) H.pu.splice(H.pu.indexOf(u), 1);
     }
     for (const u of [...H.po]) { u.t -= dt; if (u.t <= 0) H.po.splice(H.po.indexOf(u), 1); else if (u.k !== 'acid') for (const e of list) if (Math.hypot(e.x - u.p[0], e.z - u.p[2]) < u.r && Math.abs(e.y - u.p[1]) < 1.2) { if (u.k === 'ice' && e.T.k !== 'frost') e.slow = Math.max(e.slow, 0.3); if (u.k === 'fire' && e.T.k !== 'burner' && e !== H.boss) { e.burn = Math.max(e.burn, 1); } } }
-    if (H.db > 0) H.db = Math.max(0, H.db - dt); if (H.ins > 0) H.ins = Math.max(0, H.ins - dt);
+    if (H.aim > 0) H.aim = Math.max(0, H.aim - dt); if (H.db > 0) H.db = Math.max(0, H.db - dt); if (H.ins > 0) H.ins = Math.max(0, H.ins - dt);
     const c = H.cr; if (c.st) { c.t -= dt; if (c.t <= 0) { if (c.st === 1) { c.st = 2; c.t = OFFER; } else crateDone(); } }
     runQuest(dt);
     // everybody down?
@@ -1683,7 +1702,7 @@
   }
   function powerUp(k, by, p) {
     ev('pu', PU_KEYS.indexOf(k), by, [r2(p[0]), r2(p[1] + 1), r2(p[2])]);
-    if (k === 'double') H.db = 30; if (k === 'insta') H.ins = 30;
+    if (k === 'double') H.db = 30; if (k === 'insta') H.ins = 30; if (k === 'aim') H.aim = AIM_TIME;
     if (k === 'purge') for (const e of [...H.z.values()]) { if (e.st === 'x') continue; if (e === H.boss) hurtZombie(e, e.max * 0.2, '', 32); else kill(e, '', 32); }
     if (k === 'board') M.windows.forEach((w, i) => { if (!w.ledge) H.pl[i] = PLANKS; });
   }
@@ -1701,7 +1720,7 @@
     for (const e of H.z.values()) { const a = [e.id, e.ty, cm(e.x), cm(e.y - B), cm(e.z), cm(wrap(e.yaw)), Math.max(0, Math.ceil(e.hp)), e.st, (e.burn > 0 ? 1 : 0) | (e.slow > 0 ? 2 : 0)]; if (e.win >= 0) a.push(e.win); z.push(a); }
     const evs = H.ev.slice(-60); H.sent = (H.sent || []).filter((x) => now - x[1] < 0.2); const again = H.sent.map((x) => x[0]); for (const x of evs) H.sent.push([x, now]); H.ev = H.ev.slice(0, 0);
     return { k: 'S', g: G.id, q: ++H.seq, t: Math.round(now * 1000) / 1000, dl: r2(clamp((H.gap || 0.08) * 1.15 + 0.03 + farthest(), 0.12, 0.8)), r: H.r, ph: H.ph, pt: r2(H.pt), l: H.q.length + alive(), pw: H.pw, dr: H.dr.join(''), pl: H.pl.join(''), ob: H.ob, fz: H.fz, fg: H.fg, vm: H.vm, cr: [H.cr.spot, H.cr.st, H.cr.by, H.cr.gun, r2(H.cr.t)],
-      tr: H.tr.map((a) => [r2(a[0]), r2(a[1]), a[2]]), pu: H.pu.map((u) => [u.id, u.k, cm(u.p[0]), cm(u.p[1] - B), cm(u.p[2]), r2(u.t)]), po: H.po.map((u) => [u.id, u.k, cm(u.p[0]), cm(u.p[1] - B), cm(u.p[2]), cm(u.r), r2(u.t)]), db: r2(H.db), in: r2(H.ins),
+      tr: H.tr.map((a) => [r2(a[0]), r2(a[1]), a[2]]), pu: H.pu.map((u) => [u.id, u.k, cm(u.p[0]), cm(u.p[1] - B), cm(u.p[2]), r2(u.t)]), po: H.po.map((u) => [u.id, u.k, cm(u.p[0]), cm(u.p[1] - B), cm(u.p[2]), cm(u.r), r2(u.t)]), db: r2(H.db), in: r2(H.ins), ai: r2(H.aim),
       bs: H.boss ? [Math.max(0, Math.ceil(H.boss.hp)), H.boss.max, H.bossN] : null, sn: H.seen, ni: H.nid, sq: H.q.map((t) => t.toString(36)).join(''), z, ev: [...again, ...evs] };
   }
   function sendSnap() { const m = snapshot(); game.send(m); applySnap(m); }
@@ -1725,11 +1744,11 @@
 
   function resetMe(round) {
     Object.assign(me, { hp: 100, max: 100, guns: [newGun('pistol')], cur: 0, last: 0, knife: 0, gren: 2, perks: {}, pts: 500 + Math.max(0, round - 1) * 400, down: false, dead: false, bleed: 0, winds: 3, hurtT: 0, frozen: 0, slow: 0, chill: 0, burn: 0, shock: 0, tickT: 0,
-      nextShot: 0, reload: 0, reloadLen: 1, stabT: 0, showKnife: 0, spread: 0, bloom: 0, burstN: 0, big: null, note: null, hold: null, planks: 0, safe: null, moving: 0, invul: now + 3, pitch: 0, sentPl: '', plT: 0, stats: { earned: 0, kills: 0, heads: 0, knife: 0, downs: 0, revives: 0 } });
+      nextShot: 0, reload: 0, reloadLen: 1, stabT: 0, showKnife: 0, spread: 0, bloom: 0, burstN: 0, big: null, note: null, hold: null, planks: 0, safe: null, moving: 0, invul: now + 3, pitch: 0, sentPl: '', plT: 0, stats: { earned: 0, kills: 0, heads: 0, knife: 0, downs: 0, revives: 0, dmg: 0, taken: 0 }, auto: null, autoT: 0 });
     firing = false; useDown = false; ask.clear(); Object.assign(out, { s: [], h: [], x: [], a: [], t: 0 });
   }
   function pushPl(force) {
-    const g = gunOf(), s = me.stats, v = { g: G.id, d: me.dead ? 2 : me.down ? 1 : 0, w: g ? g.k : 'knife', l: g ? g.lvl : me.knife, h: Math.round(me.hp / me.max * 10) * 10, s: [Math.round(s.earned / 50) * 50, s.kills, s.heads, s.knife, s.downs, s.revives] };
+    const g = gunOf(), s = me.stats, v = { g: G.id, d: me.dead ? 2 : me.down ? 1 : 0, w: g ? g.k : 'knife', l: g ? g.lvl : me.knife, h: Math.round(me.hp / me.max * 10) * 10, s: [Math.round(s.earned / 50) * 50, s.kills, s.heads, s.knife, s.downs, s.revives, Math.round(s.dmg / 50) * 50, Math.round(s.taken)] };
     if (me.down && me.sw) v.sw = 1;
     const j = JSON.stringify(v); if (j === me.sentPl) return;
     const k = JSON.stringify([v.d, v.w, v.l, v.sw]), urgent = k !== me.sentKey;
@@ -1775,6 +1794,38 @@
     if (first) return [pos[0] + d[0] * 0.95 + rx * 0.2, pos[1] + 1.6 + d[1] * 0.95 - 0.16, pos[2] + d[2] * 0.95 + rz * 0.2];
     return [pos[0] + d[0] / h * len + rx * 0.27, pos[1] + 1.4 + d[1] * len, pos[2] + d[2] / h * len + rz * 0.27];
   }
+  /** Auto aim: the best zombie in sight, and where its head is. */
+  function headOf(v) { let c = null; for (const h of hitParts(v)) if (h[7] === 1 || !c) c = h; return [(c[0] + c[3]) / 2, (c[1] + c[4]) / 2, (c[2] + c[5]) / 2]; }
+  function autoTarget() {
+    const g = gunOf(); if (!g) return null;
+    const eye = [me.pos[0], me.pos[1] + 1.6, me.pos[2]], look = cam ? cam.d : dirOf(me.yaw, 0), far = Math.min(45, GUNS[g.k].rng * 1.2), list = [];
+    for (const v of zv.values()) {
+      if (v.st === 'x' || v.st === 'h' || v.st === 'd') continue;
+      const p = headOf(v), dx = p[0] - eye[0], dy = p[1] - eye[1], dz = p[2] - eye[2], d = Math.hypot(dx, dy, dz); if (d > far || d < 0.2) continue;
+      const turn = Math.acos(clamp((dx * look[0] + dy * look[1] + dz * look[2]) / d / (Math.hypot(...look) || 1), -1, 1));
+      list.push([d + turn * 5 - (v === me.auto ? 3 : 0) + (v.guess <= 0 ? 30 : 0), v, p]);
+    }
+    list.sort((a, b) => a[0] - b[0]);
+    for (const [, v, p] of list.slice(0, 8)) if (clearLine(eye, p)) return v;
+    return null;
+  }
+  function autoTick() {
+    const on = S.ai > 0 && canAct() && !!gunOf();
+    if (on && (now > me.autoT || !me.auto || me.auto.st === 'x' || me.auto.guess <= 0)) { me.autoT = now + 0.12; me.auto = autoTarget(); }
+    if (!on) me.auto = null;
+    const v = me.auto;
+    if (!v) { if (me.mark) { dropObj('aimmark'); me.mark = false; } return; }
+    const p = headOf(v), q = [p[0], p[1] + 0.62 + Math.sin(now * 9) * 0.06, p[2]];
+    if (!me.mark || !objs.has('aimmark')) { me.mark = true; addObj('aimmark', { shape: 'parts', p: q, size: 1, spin: 4, parts: [{ shape: 'cone', p: [0, 0, 0], size: [0.24, 0.32, 0.24], rot: [Math.PI, 0, 0], color: '#ff5ad1', glow: true }, { shape: 'ring', p: [0, 0.02, 0], size: [0.5, 0.5, 0.5], color: '#ffd0f4', glow: true }] }); } else setObj('aimmark', { p: q });
+    if (firing) game.look(p, 0.3);
+  }
+  function autoRay() {
+    if (!(S && S.ai > 0)) return null;
+    if (!me.auto || me.auto.st === 'x' || me.auto.guess <= 0) me.auto = autoTarget();
+    if (!me.auto) return null;
+    const o = [me.pos[0], me.pos[1] + 1.6, me.pos[2]], p = headOf(me.auto), d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]], l = Math.hypot(...d) || 1;
+    return { o, d: [d[0] / l, d[1] / l, d[2] / l], first: aimRay().first, auto: true };
+  }
   const jitter = (d, s) => { if (!s) return d; const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * s, h = Math.hypot(d[0], d[2]) || 1, rx = -d[2] / h, rz = d[0] / h, ux = -d[1] * d[0] / h, uz = -d[1] * d[2] / h, c = Math.cos(a) * r, q = Math.sin(a) * r, v = [d[0] + rx * c + ux * q, d[1] + h * q, d[2] + rz * c + uz * q], l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; };
   /** Everything a ray hits, nearest first: [[distance, zombie, part]], and where it ends. */
   function castShot(o, d, max) {
@@ -1794,14 +1845,14 @@
   function damage(v, dmg, flags, p, dir) {
     if (v.st === 'x' || v.st === 'h') return 0;
     if (v.ty === TI.brute && !(flags & 1) && !(flags & 4)) { dmg *= 0.55; fx('spark', { p, count: 0.6 }); }
-    out.h.push([v.id, Math.round(dmg), flags]);
+    out.h.push([v.id, Math.round(dmg), flags]); me.stats.dmg += Math.min(dmg, Math.max(0, v.hp));
     v.guess = (v.guess === undefined || v.guess > v.hp ? v.hp : v.guess) - dmg;
     fx('blood', { p, dir, color: v.blood, count: flags & 1 ? 1.6 : 1, scale: v.size > 2 ? 1.5 : 1 });
     if (flags & 1) fx('gore', { p, color: v.blood, count: 0.5 });
     return dmg;
   }
   function shoot() {
-    const g = gunOf(), s = spec(g), b = s.b, ray = aimRay(), steady = me.perks.dead ? 0.55 : 1;
+    const g = gunOf(), s = spec(g), b = s.b, ray = autoRay() || aimRay(), steady = ray.auto ? 0 : me.perks.dead ? 0.55 : 1;
     if (g.mag <= 0) return false;
     g.mag--;
     const sp = b.sp * steady + me.bloom * 0.02 * steady + (me.moving > 3.6 ? 0.018 : me.moving > 0.6 ? 0.006 : 0) * steady;
@@ -1809,7 +1860,7 @@
     fx('muzzle', { p: muz, dir: ray.d, color: b.col, scale: b.kick > 1.4 ? 1.4 : 0.9 });
     let struck = 0, head = false; const touched = new Set();
     for (let i = 0; i < (b.pel || 1); i++) {
-      const d = i ? jitter(ray.d, sp) : jitter(ray.d, b.pel ? sp * 0.4 : sp), c = castShot(ray.o, d, b.el === 'burn' ? b.rng : max);
+      const d = i ? jitter(ray.d, sp || b.sp * 0.4) : jitter(ray.d, b.pel ? sp * 0.4 : sp), c = castShot(ray.o, d, b.el === 'burn' ? b.rng : max);
       let end = c.wall, last = null, n = 0;
       for (const [t, v, part] of c.hits) {
         const p = along3(ray.o, d, t);
@@ -1886,7 +1937,7 @@
   function hurtMe(dmg, eff, x, z) {
     if (!playing() || me.down || me.dead || now < me.invul) return;
     const boots = me.perks.boots;
-    me.hp -= dmg; me.hurtT = now; if (dmg >= 8) me.invul = now + 0.25;
+    me.hp -= dmg; me.stats.taken += dmg; me.hurtT = now; if (dmg >= 8) me.invul = now + 0.25;
     fx('blood', { p: [me.pos[0], me.pos[1] + 1.25, me.pos[2]], dir: [me.pos[0] - x, 0.4, me.pos[2] - z], count: dmg > 25 ? 1.4 : 0.6 }); game.screen({ hurt: clamp(dmg / 55, 0.15, 1), shake: Math.min(0.4, dmg / 110) }); sound('hurt', me.pos, 0.8);
     if (dmg >= 8) game.anim(game.me.id, 'hit', {});
     if (eff === 'burn') { me.burn = now + 3; if (!me.fireNote) { me.fireNote = 1; note('You are on fire!'); } }
@@ -1977,8 +2028,8 @@
   function onEvent(e) {
     const k = e[1];
     switch (k) {
-      case 'round': { const [, , r, kind] = e; me.planks = 0; if (r > 1) me.gren = Math.min(4, me.gren + 2); sound(kind ? 'roar' : 'bell', null, 0.8); say(kind === 'boss' ? 'BOSS' : kind === 'hounds' ? 'HOUNDS' : `ROUND ${r}`, '#ff4a3a', 3.2, kind === 'boss' ? `Round ${r}: ${BOSSES[(r / 5 - 1) % BOSSES.length].n} ${BOSSES[(r / 5 - 1) % BOSSES.length].call}` : kind === 'hounds' ? `Round ${r}: a pack is coming` : ''); music(kind === 'boss' ? 'boss' : 'horde'); break; }
-      case 'done': say('ROUND CLEAR', '#9be15d', 2.6, 'Reload, buy ammo, open doors'); sound('fanfare', null, 0.6); music('dread'); if (me.dead) comeBack(); else if (!me.down) gain(100 + 25 * e[2]); break;
+      case 'round': { const [, , r, kind] = e; me.planks = 0; if (r > 1) me.gren = Math.min(4, me.gren + 2); sound(kind ? 'roar' : 'bell', null, 0.8); say(kind === 'boss' ? 'BOSS' : kind === 'hounds' ? 'HOUNDS' : `ROUND ${r}`, '#ff4a3a', 3.2, kind === 'boss' ? `Round ${r}: ${BOSSES[(r / 6 - 1) % BOSSES.length].n} ${BOSSES[(r / 6 - 1) % BOSSES.length].call}` : kind === 'hounds' ? `Round ${r}: a pack is coming` : ''); music(kind === 'boss' ? 'boss' : 'horde'); break; }
+      case 'done': say('ROUND CLEAR', '#9be15d', 2.6, 'Reload, buy ammo, open doors'); sound('fanfare', null, 0.6); music('dread'); if (me.dead) comeBack(); else if (!me.down) gain(150 + 40 * e[2]); break;
       case 'new': { const t = TYPES[e[2]]; later(e[2] === TI.hound ? 1 : 3.4, () => { note(`New: ${t.n}. ${t.tip}`, 6); sound(t.voice[0], null, 0.7, t.voice[1]); }); break; }
       case 'bolt': { const p = e[2]; fx('bolt', { p: [p[0], p[1] + 3.6, p[2]], to: p, color: '#ff9a6a' }); fx('shock', { p, count: 1.5 }); fx('ring', { p: [p[0], p[1] + 0.05, p[2]], r: e[3] ? 4 : 1.6, color: '#ff7a4a' }); sound(e[3] ? 'thunder' : 'zap', p, 0.9); if (e[3]) game.screen({ shake: 0.5 }); break; }
       case 'hit': { const [, , pid, dmg, eff, x, z] = e; if (pid === game.me.id) hurtMe(dmg, eff, x, z); else if (players[pid]) { const q = players[pid].p; fx('blood', { p: [q[0], q[1] + 1.25, q[2]], dir: [q[0] - x, 0.4, q[2] - z] }); sound('slash', q, 0.6); game.anim(pid, 'hit', {}); } break; }
@@ -1993,7 +2044,7 @@
         const c = v ? [v.x, v.y, v.z] : p, big = T.size > 2 ? 2 : 1;
         fx('gore', { p: [c[0], c[1] + T.size * (head ? 0.92 : 0.6), c[2]], color: blood, count: (head || fl & 4 ? 2 : 1) * big }); fx('blood', { p: [c[0], c[1] + T.size * 0.7, c[2]], color: blood, count: 1.6 * big }); fx('splat', { p: [c[0], c[1] + 0.02, c[2]], color: blood, scale: big * (0.9 + Math.random() * 0.5) });
         if (fl & 64) fx('smoke', { p: c, count: 1 }); sound(head ? 'thud' : 'groan', c, 0.7, 0.7);
-        if (mine) { me.stats.kills++; if (head) me.stats.heads++; if (fl & 2) me.stats.knife++; if (!(fl & 64)) { gain(T.pts + (head ? 40 : 0) + (fl & 2 ? 70 : 0), [c[0], c[1] + T.size + 0.25, c[2]], '', head ? '#ff9a5a' : '#ffe08a'); game.screen({ hit: head ? 'head' : 'kill' }); } else gain(30); }
+        if (mine) { me.stats.kills++; if (head) me.stats.heads++; if (fl & 2) me.stats.knife++; if (!(fl & 64)) { gain(Math.round(T.pts * 0.13) * 10 + (head ? 40 : 0) + (fl & 2 ? 70 : 0), [c[0], c[1] + T.size + 0.25, c[2]], '', head ? '#ff9a5a' : '#ffe08a'); game.screen({ hit: head ? 'head' : 'kill' }); } else gain(30); }
         break;
       }
       case 'bossdead': say('BOSS DEFEATED', '#ffe08a', 3.5, 'Everyone gets 1000 points'); gain(1000); sound('fanfare', null, 1); music('horde'); fx('explosion', { p: [e[2][0], e[2][1] + 1.2, e[2][2]], scale: 2 }); fx('gold', { p: e[2], count: 4 }); game.screen({ shake: 0.8 }); break;
@@ -2008,7 +2059,7 @@
       case 'moved': note('The Lucky Crate has moved to another place'); break;
       case 'pu': {
         const [n, c] = POWERUPS[PU_KEYS[e[2]]], key = PU_KEYS[e[2]]; say(n, c, 2.4); sound('fanfare', null, 0.7, 1.3); fx('gold', { p: e[4], count: 3 }); fx('ring', { p: [e[4][0], e[4][1] - 0.9, e[4][2]], r: 3, color: c });
-        if (key === 'ammo') { for (const g of me.guns) { const s = spec(g); g.mag = s.mag; g.res = s.res; } me.gren = 4; } if (key === 'cash') gain(500); if (key === 'purge') { gain(400); game.screen({ flash: '#e8ffd0' }); } if (key === 'board') gain(200); break;
+        if (key === 'ammo') { for (const g of me.guns) { const s = spec(g); g.mag = s.mag; g.res = s.res; } me.gren = 4; } if (key === 'cash') gain(500); if (key === 'aim') note('Auto Aim: hold the mouse button and every shot goes for the head', 6); if (key === 'purge') { gain(400); game.screen({ flash: '#e8ffd0' }); } if (key === 'board') gain(200); break;
       }
       case 'over': sound(e[2] ? 'fanfare' : 'death', null, 1); break;
       default:
@@ -2074,6 +2125,7 @@
   game.on('key', (e) => { now = clock(); onKey(e); flush(); });
 
   function myTick(dt) {
+    autoTick();
     const g = gunOf(), moved = Math.hypot(me.pos[0] - (me.old || me.pos)[0], me.pos[2] - (me.old || me.pos)[2]) / Math.max(dt, 0.001); me.old = me.pos.slice(); me.moving += (Math.min(9, moved) - me.moving) * Math.min(1, dt * 10);
     // the floor I am on, and a safety net: nobody stays outside the building
     let f = 0; for (let i = 0; i < M.F; i++) if (me.pos[1] > M.fy[i] - 1.1) f = i; if (f !== me.floor) { me.floor = f; setEnv(); }
@@ -2090,7 +2142,7 @@
         if (me.burn > now) { d += 5; fx('fire', { p: [me.pos[0], me.pos[1] + 0.9, me.pos[2]], count: 1.2 }); }
         for (const u of S.po) { if (Math.hypot(u[2] / 100 - me.pos[0], u[4] / 100 - me.pos[2]) > u[5] / 100 || Math.abs(B + u[3] / 100 - me.pos[1]) > 0.8) continue; if (u[1] === 'ice') { me.slow = Math.max(me.slow, now + 0.7); } else { d += u[1] === 'acid' ? 9 : 8; if (u[1] === 'fire') me.burn = Math.max(me.burn, now + 1.2); } }
         S.tr.forEach(([on], i) => { const b = M.traps[i].box; if (on > 0 && me.pos[0] > b[0] && me.pos[0] < b[3] && me.pos[2] > b[2] && me.pos[2] < b[5] && Math.abs(me.pos[1] - b[1]) < 2) { d += 22; if (M.traps[i].kind === 'shock') me.shock = now + 0.5; else me.burn = now + 2; } });
-        if (d) { const inv = me.invul; if (now >= inv) { me.hp -= d; me.hurtT = now; game.screen({ hurt: 0.25 }); sound(me.burn > now ? 'sizzle' : 'hurt', me.pos, 0.6); if (me.hp <= 0) goDown(); } }
+        if (d) { const inv = me.invul; if (now >= inv) { me.hp -= d; me.stats.taken += d; me.hurtT = now; game.screen({ hurt: 0.25 }); sound(me.burn > now ? 'sizzle' : 'hurt', me.pos, 0.6); if (me.hp <= 0) goDown(); } }
       }
       // shooting
       if (me.reload > 0 && g) { me.reload -= dt; if (me.reload <= 0) { const s = spec(g), n = Math.min(s.mag - g.mag, g.res); g.mag += n; g.res -= n; me.reload = 0; sound('empty', me.pos, 0.8, 1.2); } }
@@ -2115,7 +2167,7 @@
     if (me.shock > now && now > (me.scrT || 0)) { me.scrT = now + 0.14; game.screen({ shake: 0.5, flash: Math.random() < 0.3 ? '#bfe8ff' : undefined }); fx('shock', { p: [me.pos[0], me.pos[1] + 1, me.pos[2]], count: 0.4 }); }
     // crosshair and the red edge; it turns red when a corner next to me is in the way of the shot
     if (now > (me.blockT || 0)) { me.blockT = now + 0.12; me.blocked = false; if (g && !me.down && !me.dead) { const r = aimRay(), h = castShot(r.o, r.d, 40), t = h.hits.length ? h.hits[0][0] : h.wall, to = along3(r.o, r.d, Math.max(0.3, t - 0.3)), c = [me.pos[0], me.pos[1] + 1.4, me.pos[2]], q = [to[0] - c[0], to[1] - c[1], to[2] - c[2]], l = Math.hypot(...q) || 1, k = rayWorld(c, [q[0] / l, q[1] / l, q[2] / l], l); me.blocked = k < Math.min(4, l - 1); } }
-    const spr = g ? Math.round(6 + (GUNS[g.k].sp * 260 + me.bloom * 9 + me.moving * 1.6) * (me.perks.dead ? 0.6 : 1)) : 5, low = me.down || me.dead ? 0.9 : r2(clamp(1 - me.hp / (me.max * 0.45), 0, 1) * 0.9), fr = me.frozen > now || me.slow > now, col = me.blocked ? '#ff7a5a' : me.use && me.use.act ? '#ffe08a' : fr ? '#a8ecff' : '#ffffff', sk = [spr, low, col, g ? g.k === 'scatter' : 0].join();
+    const spr = g ? Math.round(6 + (GUNS[g.k].sp * 260 + me.bloom * 9 + me.moving * 1.6) * (me.perks.dead ? 0.6 : 1)) : 5, low = me.down || me.dead ? 0.9 : r2(clamp(1 - me.hp / (me.max * 0.45), 0, 1) * 0.9), fr = me.frozen > now || me.slow > now, col = me.auto ? '#ff5ad1' : me.blocked ? '#ff7a5a' : me.use && me.use.act ? '#ffe08a' : fr ? '#a8ecff' : '#ffffff', sk = [spr, low, col, g ? g.k === 'scatter' : 0].join();
     if (sk !== me.scr) { me.scr = sk; game.screen({ cross: me.dead ? null : g ? 'cross' : 'dot', spread: Math.min(48, spr), low, color: col }); }
     if (cam) me.pitch = Math.asin(clamp(cam.d[1] / (Math.hypot(...cam.d) || 1), -1, 1));
     pitchOf(game.me.id, r2(me.pitch));
@@ -2127,7 +2179,7 @@
     const g = gunOf(), s = S, q = M.quest[s.ob[0]], perks = Object.keys(me.perks).map((k) => PERKS[k].n).join(' · ');
     const h = { left: { big: String(me.pts), small: `points${s.db > 0 ? ' ×2 (' + Math.ceil(s.db) + ' s)' : ''} · Round ${Math.max(1, s.r)}` }, bars: [{ label: 'Health', value: Math.max(0, Math.round(me.hp)), max: me.max, color: me.hp < me.max * 0.35 ? '#ff4a3a' : me.perks.iron ? '#ff7a5a' : '#e5484d' }] };
     h.right = g ? { big: me.reload > 0 ? 'reload' : `${g.mag} / ${g.res}`, small: `${spec(g).name} · G ${me.gren}` } : { big: 'KNIFE', small: `${KNIVES[me.knife].n} · G ${me.gren}` };
-    const t = []; if (perks) t.push(perks); if (s.in > 0) t.push(`One-hit kills: ${Math.ceil(s.in)} s`); if (me.note && now < me.note[1]) t.push(me.note[0]); else if (s.ph === 'break') t.push(`Next round in ${Math.ceil(s.pt)} s`); else t.push(`Zombies left: ${s.l}`);
+    const t = []; if (s.ai > 0) t.push(`🎯 Auto aim: ${Math.ceil(s.ai)} s`); if (perks) t.push(perks); if (s.in > 0) t.push(`One-hit kills: ${Math.ceil(s.in)} s`); if (me.note && now < me.note[1]) t.push(me.note[0]); else if (s.ph === 'break') t.push(`Next round in ${Math.ceil(s.pt)} s`); else t.push(`Zombies left: ${s.l}`);
     h.text = t.join('  |  ').slice(0, 200);
     if (q) h.objective = `${q.text}${q.n && q.k !== 'exit' ? ` ${s.ob[1]}/${q.n}` : q.k === 'exit' && s.ob[1] ? `: ${q.n - s.ob[1]}` : ''}${q.hint ? ' (' + q.hint + ')' : ''}`.slice(0, 140);
     if (s.bs) h.boss = { name: BOSSES[s.bs[2]].n, value: s.bs[0], max: s.bs[1], color: EL_COL[BOSSES[s.bs[2]].el] };
@@ -2158,11 +2210,13 @@
   // 13. Starting, ending, the lobby and the result panel
   // ===========================================================================
   const dbg = { snaps: 0, ticks: 0, bytes: 0, rescues: 0 };
+  /** Nobody keeps lying on the floor or aiming when a game starts or ends. The poses are only on this screen, so do it for everyone. */
+  function standUp() { for (const p of game.players) { game.anim(p.id, 'downed', { on: false }); game.anim(p.id, 'aim', { on: false }); } for (const id of [...held.keys()]) dropObj('gun:' + id); held.clear(); }
   function begin(round) {
     now = clock(); myGame = G.id; S = null; H = null; lastSeq = -1; seqHost = ''; syncReset(); jobs = []; me.started = false;
     zv.forEach((v, id) => dropObj('z' + id)); zv.clear(); for (const [id] of pus) { dropObj('pu' + id); dropObj('put' + id); } for (const [id] of pools) dropObj('po' + id); held.clear();
     builtMap = builtMap === G.map ? '' : builtMap; if (!builtMap) { W.clear(); objs.clear(); }
-    resetMe(round || 1); buildWorld(G.map); flush();
+    standUp(); resetMe(round || 1); buildWorld(G.map); flush();
     M.nav.doorOpen.fill(false);
     game.setTickRate(30); game.setPanel({ visible: false }); me.mv = ''; me.scr = ''; me.sentKey = ''; me.floor = M.D.ground; envFloor = -2; setEnv();
     setPower(0); setWater(0); toSpawn();
@@ -2171,9 +2225,9 @@
     if (game.isHost) { newHost(); hostClock = now; }
     ui();
   }
-  function stopPlay() { H = null; firing = false; useDown = false; game.setMove({ speed: 1, frozen: true, jump: false }); game.hud(null); game.scoreboard(null); game.screen({ cross: null, low: 0 }); music(''); jobs = []; }
+  function stopPlay() { H = null; game.look(null); dropObj('aimmark'); me.mark = false; me.auto = null; firing = false; useDown = false; game.setMove({ speed: 1, frozen: true, jump: false }); game.hud(null); game.scoreboard(null); game.screen({ cross: null, low: 0 }); music(''); jobs = []; }
   function ended() { stopPlay(); flush(); ui(); }
-  function toMenu() { stopPlay(); game.setMove({ speed: 1, frozen: false, jump: true }); game.anim(game.me.id, 'downed', { on: false }); game.anim(game.me.id, 'aim', { on: false }); game.setCamera(null); ui(); }
+  function toMenu() { stopPlay(); game.setMove({ speed: 1, frozen: false, jump: true }); standUp(); flush(); game.setCamera(null); ui(); }
   game.on('state', (key, value) => {
     now = clock();
     if (key === 'game') { const was = G; G = value || { phase: 'lobby', id: 0 }; if (playing() && G.id !== myGame) begin(1); else if (G.phase === 'over' && was.phase === 'playing') ended(); else if (G.phase === 'lobby' && was.phase !== 'lobby') toMenu(); ui(); }
@@ -2209,10 +2263,13 @@
     if (over) {
       dom('resultBig').textContent = G.win ? 'You escaped!' : 'The horde got you'; dom('resultText').textContent = G.win ? `You survived ${G.round} round${G.round === 1 ? '' : 's'} in ${MAPS[G.map].name} and got out alive.` : `You reached round ${G.round} in ${MAPS[G.map].name}.`;
       const tb = dom('stats'); tb.textContent = ''; const row = (cells, tag) => { const r = document.createElement('tr'); for (const c of cells) { const d = document.createElement(tag); d.textContent = c; r.append(d); } tb.append(r); };
-      row(['Player', 'Points', 'Kills', 'Head shots', 'Knife kills', 'Downs', 'Revives'], 'th');
-      for (const [n, s] of game.players.map((p) => { const st = p.id === game.me.id && me.stats ? [me.stats.earned, me.stats.kills, me.stats.heads, me.stats.knife, me.stats.downs, me.stats.revives] : (game.state['pl:' + p.id] || {}).s; return [p.name, st]; }).filter((x) => x[1]).sort((a, b) => b[1][0] - a[1][0])) row([n, ...s], 'td');
+      row(['Player', 'Points', 'Kills', 'Damage', 'Head shots', 'Knife', 'Damage taken', 'Downs', 'Revives'], 'th');
+      const all = [];
+      for (const [n, s] of game.players.map((p) => { const st = p.id === game.me.id && me.stats ? [me.stats.earned, me.stats.kills, me.stats.heads, me.stats.knife, me.stats.downs, me.stats.revives, Math.round(me.stats.dmg), Math.round(me.stats.taken)] : (game.state['pl:' + p.id] || {}).s; return [p.name, st]; }).filter((x) => x[1]).sort((a, b) => b[1][0] - a[1][0])) { all.push([n, s]); row([n, s[0], s[1], s[6] || 0, s[2], s[3], s[7] || 0, s[4], s[5]].map((v) => (typeof v === 'number' ? v.toLocaleString('en-US') : v)), 'td'); }
+      const top = (i, t) => { const b = all.slice().sort((a, c) => (c[1][i] || 0) - (a[1][i] || 0))[0]; return b && b[1][i] > 0 ? `${t}: ${b[0]}` : ''; };
+      dom('awards').textContent = all.length > 1 ? [top(1, '💀 Most kills'), top(6, '💥 Most damage'), top(2, '🎯 Best shot'), top(3, '🔪 Best with the knife'), top(5, '🩹 Best medic')].filter(Boolean).join('   ') : '';
       dom('again').hidden = !host; dom('toLobby').hidden = !host; dom('againWait').textContent = host ? '' : `${nameOf(hostId())} can start a new game.`;
-      game.setPanel({ visible: true, width: 640, height: 460, position: 'center' });
+      game.setPanel({ visible: true, width: 760, height: 480, position: 'center' });
     }
   }
 

@@ -52,7 +52,7 @@ function bucket(rate, burst) {
   };
 }
 
-export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, assetExists }) {
+export function createRoom({ voiceOf, dataDir, maxPlayers, maxPayload, heartbeatMs, assetExists }) {
   const statePath = path.join(dataDir, 'state.json');
   fs.mkdirSync(dataDir, { recursive: true });
 
@@ -81,6 +81,7 @@ export function createRoom({ dataDir, maxPlayers, maxPayload, heartbeatMs, asset
 
   // Minigame sessions (server/minigames.js). sendTo accepts an object or a pre-serialised string.
   const minigames = createMinigames({
+    voiceOf,
     sendTo: (id, obj) => { const c = clients.get(id); if (c && c.ws.readyState === WebSocket.OPEN) c.ws.send(typeof obj === 'string' ? obj : JSON.stringify(obj)); },
     broadcast: (obj) => broadcast(obj),
     getPeer: (id) => clients.get(id)?.peer,

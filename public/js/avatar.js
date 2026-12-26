@@ -87,7 +87,7 @@ export class Avatar {
     this._look = { pitch: 0, yaw: 0, p: 0, y: 0, next: 0, at: null };
     // springs for tail, cape, plume, hat, wings
     this._tail = new Float32Array(24); this._cape = new Float32Array(12); this._plume = new Float32Array(12); this._hat = new Float32Array(8);
-    this._wing = 0; this._wingPhase = 0; this._flutterOff = Math.random() * 5; this._spinYaw = 0; this._fallV = 0; this._crawl = 0; this._crawlW = 0; this._actW = 0;
+    this._wing = 0; this._stretch = 0; this._wingPhase = 0; this._flutterOff = Math.random() * 5; this._spinYaw = 0; this._fallV = 0; this._crawl = 0; this._crawlW = 0; this._actW = 0;
 
     // motion state
     this._target = new THREE.Vector3(); this._targetYaw = 0; this._hasTarget = false;
@@ -328,7 +328,7 @@ export class Avatar {
 
   /** { helmet: 'full'|'horned'|null, armor, metal, plume, cape } over any body, or null to take it off. */
   setOutfit(spec) {
-    const o = spec && typeof spec === 'object' ? { helmet: spec.helmet === 'full' || spec.helmet === 'horned' ? spec.helmet : null, armor: !!spec.armor, metal: spec.metal || '#c3ccd8', plume: spec.plume || null, cape: spec.cape || null } : null;
+    const o = spec && typeof spec === 'object' ? { helmet: spec.helmet === 'full' || spec.helmet === 'horned' ? spec.helmet : null, armor: !!spec.armor, metal: spec.metal || '#c3ccd8', plume: spec.plume || null, cape: spec.cape || null, tier: clamp(Math.round(+spec.tier || 0), 0, 3), glow: spec.glow || null } : null;
     const key = o ? JSON.stringify(o) : '';
     if (key === (this._outfitKey || '')) return;
     this._outfitKey = key;
@@ -341,6 +341,7 @@ export class Avatar {
     if (this._outfitMesh) { this._outfitMesh.parent?.remove(this._outfitMesh); this._outfitMesh = null; }
     if (this._outfitRig) { this._outfitRig.group.parent?.remove(this._outfitRig.group); this._outfitRig.rig.skeleton.dispose(); this._outfitRig = null; }
     if (this._outfitMat) { this._outfitMat.dispose(); this._outfitMat = null; }
+    if (this._outfitAura) { this.object3D.remove(this._outfitAura); this._outfitAura = null; }
   }
 
   _buildOutfit() {
@@ -356,9 +357,10 @@ export class Avatar {
     if (!o) return;
     const geo = outfitGeometry(o, custom);
     if (!geo) return;
+    if (o.tier > 2) { this._outfitAura = createAura('sparkle'); this.object3D.add(this._outfitAura); }
     const mat = this._outfitMat = createSkinMaterial(), pal = mat.userData.u.uPal.value;
     const put = (i, c, d) => { try { pal[i].set(c || d); } catch { pal[i].set(d); } };
-    put(0, this.color, '#4fa3ff'); put(1, o.metal, '#c3ccd8'); put(2, o.plume, '#d33b3b'); put(3, o.cape, '#a32020');
+    put(0, o.glow || this.color, '#4fa3ff'); put(1, o.metal, '#c3ccd8'); put(2, o.plume, '#d33b3b'); put(3, o.cape, '#a32020');
     const mesh = this._outfitMesh = new THREE.SkinnedMesh(geo, mat);
     mesh.name = 'Outfit'; mesh.castShadow = true; mesh.receiveShadow = true; mesh.boundingSphere = geo.boundingSphere;
     if (!custom) { this._modelHolder.add(mesh); mesh.bind(this._rig.skeleton, new THREE.Matrix4()); return; }
@@ -613,6 +615,7 @@ export class Avatar {
     this._applyRoll();
     if (this._ghost) this._placeHands();
     this._face(dt);
+    if (this._outfitAura && !this._aura) tickAura(performance.now() / 1000 % 1000);
     if (this._aura) { tickAura(performance.now() / 1000 % 1000); this._aura.scale.y = 1 - 0.62 * Math.max(this._held.downed, this._held.die, this._emote?.id === 'sit' ? this._emoteW * 0.55 : 0); }
     const drop = Math.min(0, this._P[A.HY] + 0.1);
     this.nameTag.position.y = this._tagY + drop;
@@ -980,14 +983,15 @@ export class Avatar {
       this._wing += (open - this._wing) * damp(open > this._wing ? 14 : 5, dt);
       const W = this._wing, rise = clamp(vy / 5, 0, 1), air = this._airW;
       this._wingPhase += dt * lerp(lerp(2.2, 9, mw), 20 + 6 * rise, air);
-      const fl = (t + this._flutterOff) % 4.7; // a quick flutter now and then
-      const flutter = fl < 0.55 && this._idleT > 0 ? Math.sin(fl * 48) * Math.sin(fl / 0.55 * Math.PI) * 0.16 : 0;
-      const amp = lerp(lerp(0.035, 0.1, mw), 0.5 * (0.35 + 0.65 * rise), air), fp = Math.sin(this._wingPhase) * amp + flutter, fp2 = Math.sin(this._wingPhase - 0.9) * amp * 0.8 + flutter * 0.6;
-      const fold = sk.wings === 'feather' ? 1.12 : 0.98;
+      const fl = (t + this._flutterOff) % 7.5, st = fl < 1.8 && this._idleT > 0 ? Math.sin(fl / 1.8 * Math.PI) ** 2 : 0; // now and then a slow, lazy stretch
+      this._stretch += (st - this._stretch) * damp(9, dt);
+      const amp = lerp(lerp(0.05, 0.1, mw), 0.5 * (0.35 + 0.65 * rise), air), fp = Math.sin(this._wingPhase) * amp, fp2 = Math.sin(this._wingPhase - 0.9) * amp * 0.8;
+      // at rest the wings stay half open behind the shoulders: folded flat they would point straight at the camera and vanish
+      const feather = sk.wings === 'feather', fold = (feather ? 0.62 : 0.5) - 0.24 * this._stretch, tip = (feather ? 0.3 : 0.24) - 0.16 * this._stretch;
       for (let i = 0; i < 2; i++) {
         const s = i ? 1 : -1, a = i ? b.wingR : b.wingL, c = i ? b.wingR2 : b.wingL2;
         a.rotation.set(0.05 + 0.1 * (1 - W), -s * lerp(fold, 0.12, W), s * (fp + lerp(-0.12, 0.12, W) - vy * 0.012 * air), 'YXZ');
-        c.rotation.set(0, -s * lerp(0.42, 0.04, W) - s * fp * 0.3, s * (fp2 + lerp(-0.25, 0.1, W)), 'YXZ');
+        c.rotation.set(0, -s * lerp(tip, 0.04, W) - s * fp * 0.3, s * (fp2 + lerp(-0.25, 0.1, W)), 'YXZ');
       }
     }
     // hat tip, antennas, halo of the beanie: wobble after every move

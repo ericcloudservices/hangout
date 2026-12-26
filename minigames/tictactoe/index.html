@@ -95,6 +95,7 @@
   }
 
   const game = await Hangout.ready();
+  game.setEmotes(false);                 // a board game on a page: T stays an ordinary letter here
   game.setPanel({ visible: true, width: 360, height: 520, position: 'center' });
 
   // Shared state layout: one key 'ttt' holding the whole game, written ONLY by the host.

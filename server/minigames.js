@@ -68,7 +68,7 @@ function bucket(rate, burst) {
  * Session manager. The room passes:
  *  sendTo(peerId, obj), broadcast(obj), getPeer(peerId) -> {id,name,color} | undefined
  */
-export function createMinigames({ sendTo, broadcast, getPeer }) {
+export function createMinigames({ sendTo, broadcast, getPeer, voiceOf = () => null }) {
   /** @type {Map<string, {id, url, title, startedBy:{id,name}, players:string[], state:Map<string,{value,size}>, stateSize:number, createdAt:number}>} */
   const sessions = new Map();
   const limits = new Map(); // peerId -> {msg, state, start, other}
@@ -85,7 +85,7 @@ export function createMinigames({ sendTo, broadcast, getPeer }) {
 
   const hostOf = (s) => s.players[0] ?? null;
   const sessionOut = (s) => ({
-    id: s.id, url: s.url, title: s.title, startedBy: { ...s.startedBy }, players: [...s.players], host: hostOf(s),
+    id: s.id, url: s.url, title: s.title, startedBy: { ...s.startedBy }, players: [...s.players], host: hostOf(s), ...(s.voice ? { voice: s.voice } : {}),
   });
   const playersOut = (s) => s.players.map((id) => {
     const p = getPeer(id);
@@ -166,7 +166,7 @@ export function createMinigames({ sendTo, broadcast, getPeer }) {
         }
         let id;
         do { id = 'g' + (++seq).toString(36) + Math.random().toString(36).slice(2, 6); } while (sessions.has(id));
-        const sess = { id, url, title: title || 'Minigame', startedBy: { id: me, name: peer.name }, players: [], state: new Map(), stateSize: 0, createdAt: Date.now() };
+        const sess = { id, url, title: title || 'Minigame', startedBy: { id: me, name: peer.name }, players: [], state: new Map(), stateSize: 0, createdAt: Date.now(), voice: voiceOf(url) === 'proximity' ? 'proximity' : null };
         sessions.set(id, sess);
         console.log(`[mg] ${peer.name} started "${sess.title}" (${url}) as ${id}`);
         join(sess, me);
@@ -283,6 +283,7 @@ export function listLocalMinigames(dir) {
       icon: cleanText(meta.icon, 8) || '🎲',
       minPlayers,
       maxPlayers: Math.max(minPlayers, intOr(meta.maxPlayers, 16, 1, 64)),
+      ...(meta.voice === 'proximity' ? { voice: 'proximity' } : {}),
     });
   }
   out.sort((a, b) => a.title.localeCompare(b.title));

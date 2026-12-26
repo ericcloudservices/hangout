@@ -9,11 +9,13 @@ import { config } from './config.js';
 import { loadOrCreateCert, lanIPv4s } from './certs.js';
 import { createAssetStore, createUploadRouter } from './assets.js';
 import { createRoom } from './room.js';
-import { createMinigamesRouter } from './minigames.js';
+import { createMinigamesRouter, listLocalMinigames } from './minigames.js';
 import { createShareRouter, startSharing } from './tunnel.js';
 
 const store = createAssetStore({ uploadsDir: config.UPLOADS_DIR });
+const minigamesDir = process.env.MINIGAMES_DIR ? path.resolve(process.env.MINIGAMES_DIR) : path.join(config.ROOT, 'minigames');
 const room = createRoom({
+  voiceOf: (url) => listLocalMinigames(minigamesDir).find((g) => g.url === url)?.voice || null,
   dataDir: config.DATA_DIR,
   maxPlayers: config.MAX_PLAYERS,
   maxPayload: config.WS_MAX_PAYLOAD,
@@ -53,7 +55,7 @@ app.get('/api/status', (req, res) => {
 app.use(createUploadRouter({ store, maxUploadMB: config.MAX_UPLOAD_MB }));
 app.use(createShareRouter());
 // Minigames: GET /api/minigames and the host's minigames/ folder at /minigames/ (CORS *). Not part of the main game.
-app.use(createMinigamesRouter({ dir: process.env.MINIGAMES_DIR ? path.resolve(process.env.MINIGAMES_DIR) : path.join(config.ROOT, 'minigames') }));
+app.use(createMinigamesRouter({ dir: minigamesDir }));
 app.use('/api', (req, res) => res.status(404).json({ ok: false, error: 'Not found' }));
 
 // Uploaded models: content-addressed file names, so they can be cached forever.

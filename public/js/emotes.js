@@ -1,12 +1,14 @@
-// emotes.js — wave, dance, cheer, sit… outside of minigames. B (or the 😀 button) opens the wheel, 1 to 8 play an emote.
+// emotes.js — wave, dance, cheer, sit… B (or the 😀 button) opens the wheel, 1 to 8 play an emote.
+// In 3D minigames B and the numbers belong to the game: there T opens the wheel, and 1 to 8 work while it is open.
 import { EMOTES, emoteById } from './skins.js';
 
 const isTyping = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable); };
 
 /**
- * net: Net, getAvatar(): local Avatar, canUse(): false in minigames and before joining, onDone(): give the focus back to the game.
+ * net: Net, getAvatar(): local Avatar, canUse(): false before joining and in games on a page (Tic-Tac-Toe),
+ * inGame(): a 3D minigame is running, onDone(): give the focus back to the game.
  */
-export function initEmotes({ net, getAvatar, canUse, onDone = () => {} }) {
+export function initEmotes({ net, getAvatar, canUse, inGame = () => false, onDone = () => {} }) {
   const wheel = document.createElement('div');
   wheel.id = 'emote-wheel'; wheel.className = 'hidden'; wheel.setAttribute('role', 'menu'); wheel.setAttribute('aria-label', 'Emotes');
   const hub = document.createElement('div'); hub.className = 'emote-hub'; hub.textContent = 'Emotes'; wheel.appendChild(hub);
@@ -34,6 +36,7 @@ export function initEmotes({ net, getAvatar, canUse, onDone = () => {} }) {
     if (on === isOpen()) return;
     wheel.classList.toggle('hidden', !on);
     btn?.classList.toggle('active', on);
+    document.body.classList.toggle('emote-open', on);   // minigames.js keeps the keys away from the game
     if (on) document.exitPointerLock?.(); else onDone();
   }
   function stop() {
@@ -55,10 +58,10 @@ export function initEmotes({ net, getAvatar, canUse, onDone = () => {} }) {
 
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping() || !canUse()) return;
-    if (e.code === 'KeyB') { toggle(); return; }
+    if (e.code === 'KeyT' || (e.code === 'KeyB' && !inGame())) { toggle(); return; }
     if (e.key === 'Escape') { toggle(false); return; }
     const n = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
-    if (n) { play(EMOTES[n[1] - 1].id); toggle(false); return; }
+    if (n && (isOpen() || !inGame())) { play(EMOTES[n[1] - 1].id); toggle(false); return; }
     if (isOpen() && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) toggle(false);
   });
   btn?.addEventListener('click', () => { toggle(); btn.blur(); });

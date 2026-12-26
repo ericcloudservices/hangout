@@ -100,10 +100,16 @@ function applyFreeLook(on, announce) {
 document.getElementById('btn-look')?.addEventListener('click', () => applyFreeLook(!controls.freeLook, true));
 applyFreeLook(lsGet(LS.freeLook) === '1', false);
 
+// First person, except while an emote plays: then the camera steps back so that you see yourself.
+let fpNow = firstPerson;
+function applyView() {
+  fpNow = firstPerson && !localAvatar?.emote;
+  if (localAvatar) localAvatar.setVisible(!(fpNow || isXR()));
+}
 function toggleView() {
   firstPerson = !firstPerson;
   lsSet(LS.fp, firstPerson ? '1' : '0');
-  if (localAvatar) localAvatar.setVisible(!(firstPerson || isXR()));
+  applyView();
   ui.toast(firstPerson ? 'First person' : 'Third person', 'info', 1200);
 }
 
@@ -112,7 +118,9 @@ const net = new Net();
 
 // ---------- minigames (separate, sandboxed web pages; see docs/MINIGAMES.md) ----------
 // Movement modifiers a minigame may set (SDK v2: game.setMove / game.dash).
-const moveMods = { speed: 1, frozen: false, jump: true, jumpPower: 1, dash: null };
+const moveMods = { speed: 1, frozen: false, jump: true, jumpPower: 1, jumps: 1, dash: null };
+let lookAt = null;             // game.look: { p: [x, y, z], k: how fast (0..1), t: seconds it still counts }
+let airJumps = 0;              // extra jumps used since the last landing (moveMods.jumps = 2 allows a double jump)
 let camMode = null;            // SDK v3 game.setCamera: { mode, side, up, dist, fov }
 const BASE_FOV = 70;
 const minigames = new Minigames({
@@ -129,7 +137,8 @@ const minigames = new Minigames({
   movement: {
     dash: (dx, dz, distance, duration) => { moveMods.dash = { dx, dz, v: distance / duration, dur: duration, t: 0 }; },
     set: (mods) => Object.assign(moveMods, mods),
-    reset: () => Object.assign(moveMods, { speed: 1, frozen: false, jump: true, jumpPower: 1, dash: null }),
+    look: (p, k) => { lookAt = p ? { p, k, t: 0.25 } : null; },
+    reset: () => Object.assign(moveMods, { speed: 1, frozen: false, jump: true, jumpPower: 1, jumps: 1, dash: null }),
   },
   respawn: () => respawn(),
   setCameraMode: (spec) => {
@@ -301,7 +310,7 @@ function setAvatarModel(avatar, url) {
   avatar._url = url || null;
   Promise.resolve()
     .then(() => avatar.setModel(url || null))
-    .then(() => { if (avatar === localAvatar) avatar.setVisible(!(firstPerson || isXR())); })
+    .then(() => { if (avatar === localAvatar) applyView(); })
     .catch((err) => {
       console.warn('[main] setModel failed', err);
       if (avatar === localAvatar) ui.toast('Could not load that avatar, using the default.', 'warn');
@@ -486,7 +495,7 @@ document.getElementById('join-form').addEventListener('submit', async (e) => {
     localAvatar._url = null;
     scene.add(localAvatar.object3D);
     if (me.avatar) setAvatarModel(localAvatar, me.avatar);
-    localAvatar.setVisible(!firstPerson);
+    applyView();
   } catch (err) {
     console.error('[main] local avatar failed', err);
   }
@@ -503,8 +512,8 @@ document.getElementById('join-form').addEventListener('submit', async (e) => {
   setTimeout(() => ui.toast('Press H for controls', 'info', 3000), 800);
 });
 
-// ---------- emotes (B, 1 to 8) ----------
-const emotes = initEmotes({ net, getAvatar: () => localAvatar, canUse: () => joined && !minigames.cur, onDone: () => renderer.domElement.focus() });
+// ---------- emotes (B, 1 to 8; in 3D minigames T, because games use the other keys) ----------
+const emotes = initEmotes({ net, getAvatar: () => localAvatar, canUse: () => joined && minigames.emotesAllowed, inGame: () => !!minigames.cur, onDone: () => renderer.domElement.focus() });
 const updateGates = initGates({ world, minigames, getPos: () => me.pos, canUse: () => joined && !ui.isModalOpen() });   // lobby gates start minigames
 
 const voiceReady = setupVoice();
@@ -539,7 +548,7 @@ if (navigator.xr) {
   renderer.xr.addEventListener('sessionend', () => {
     scene.add(camera);
     controls.setYaw(rig.rotation.y);
-    if (localAvatar) localAvatar.setVisible(!firstPerson);
+    applyView();
   });
 }
 
@@ -632,7 +641,9 @@ function updateMovement(dt) {
   // Jump + gravity + ground snap
   const wantJump = (controls.consumeJump() || xrJump) && !typing && moveMods.jump && !moveMods.frozen;
   xrJump = false;
+  if (me.onGround) airJumps = 0;
   if (wantJump && me.onGround) { me.velY = JUMP_V * moveMods.jumpPower; me.onGround = false; }
+  else if (wantJump && airJumps < moveMods.jumps - 1) { airJumps++; me.velY = JUMP_V * 0.92 * moveMods.jumpPower; safe(() => minigames.airJump([me.pos.x, me.pos.y, me.pos.z])); }
   const prevY = me.pos.y;
   const wasGround = me.onGround;
   me.velY += GRAVITY * dt;
@@ -667,15 +678,27 @@ const _target = new THREE.Vector3();
 const _look = new THREE.Vector3();
 let camDist = 4;
 
+/** game.look: turn the view towards a point until the game stops asking for it. */
+function followLook(dt) {
+  if ((lookAt.t -= dt) <= 0 || !minigames.cur) { lookAt = null; return; }
+  const [x, y, z] = lookAt.p, dx = x - camera.position.x, dy = y - camera.position.y, dz = z - camera.position.z, flat = Math.hypot(dx, dz);
+  if (flat < 0.3) return;
+  const s = 1 - Math.pow(1 - lookAt.k, Math.min(dt, 0.1) * 60), turn = Math.atan2(-dx, -dz) - controls.camYaw;
+  controls.setYaw(controls.camYaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * s);
+  controls.pitch = clamp(controls.pitch + (Math.atan2(dy, flat) - controls.pitch) * s, -1.45, 1.45);
+}
+
 function updateCamera(dt) {
   if (isXR()) {
     rig.position.copy(me.pos);
     return;
   }
+  if (lookAt) followLook(dt);
   const yaw = controls.camYaw, pitch = controls.pitch;
-  if (firstPerson) {
-    camera.position.set(me.pos.x, me.pos.y + EYE, me.pos.z);
-    camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  if (fpNow) {
+    const f = minigames.first;   // a roll dips the view, a fall drops it to the ground
+    camera.position.set(me.pos.x, me.pos.y + EYE + (minigames.cur ? f.y : 0), me.pos.z);
+    camera.rotation.set(clamp(pitch + (minigames.cur ? f.pitch : 0), -1.55, 1.55), yaw, minigames.cur ? f.tilt : 0, 'YXZ');
     return;
   }
   _target.set(me.pos.x, me.pos.y + 1.5, me.pos.z);
@@ -758,6 +781,7 @@ function frame(render = true) {
     safe(() => localAvatar.setMouth(level));
     if (me.id) ui.setTalking(me.id, level);
     ui.setMicLevel(level);
+    if (firstPerson && fpNow !== !localAvatar.emote) applyView();
     safe(() => localAvatar.update(dt, camera));
     updateCamera(dt);
 
@@ -777,9 +801,15 @@ function frame(render = true) {
   for (const [id, r] of remotes) {
     safe(() => r.avatar.update(dt, camera));
     if (doVol && voice) {
-      const o = r.avatar.object3D.position;
-      const d = Math.hypot(o.x - me.pos.x, o.y - me.pos.y, o.z - me.pos.z);
-      safe(() => voice.setPeerVolume(id, clamp(1 - (d - 2) / 20, 0, 1)));
+      // Everybody hears everybody, wherever they stand. Only between players of the same game that asks for it
+      // ("voice": "proximity" in minigame.json, like Castle Wars) do voices fade with the distance.
+      let v = 1;
+      const game = minigames.sessionOf(me.id);
+      if (game?.voice === 'proximity' && minigames.sessionOf(id) === game) {
+        const o = r.avatar.object3D.position;
+        v = clamp(1 - (Math.hypot(o.x - me.pos.x, o.y - me.pos.y, o.z - me.pos.z) - 2) / 20, 0, 1);
+      }
+      safe(() => voice.setPeerVolume(id, v));
     }
   }
 

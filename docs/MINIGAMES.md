@@ -55,6 +55,9 @@ minigames/
 { "title": "Tag", "description": "One player is IT…", "icon": "🏃", "minPlayers": 2, "maxPlayers": 16 }
 ```
 
+Add `"voice": "proximity"` if the voices of the players in this game should fade with the distance between them (Castle Wars
+does). Without it everybody hears everybody at full volume.
+
 Without it, the folder name is used as the title.
 
 ## Making your own minigame
@@ -195,6 +198,7 @@ on the floor: `p: [x, (await game.world.groundHeight(x, z)) + 0.5, z]`.
 game.teleport([0, 0, 8], Math.PI)       // move ME there, facing the given yaw (optional)
 game.setPanel({ visible: true, width: 420, height: 480, position: 'center' })  // 'center' | 'right' | 'left'
 game.setPanel({ visible: false })       // hide it: a "world game" played by walking around
+game.setPanel({ close: 'hide' })        // the ✕ only hides the panel (good for a shop); 'leave' (default): it leaves the game
 game.toast('You are IT!')               // a short message at the top of the screen
 game.scoreboard([{ name: 'Alice', score: 3 }, { name: 'Bob', score: 1 }])  // small HUD table; null hides it
 game.leave()                            // close the game for me
@@ -238,6 +242,8 @@ game.hud(null);                          // hide it
 ```
 
 - While the panel is hidden, **mouse buttons** on the 3D view arrive as `key` events with `code` `'Mouse0'` (left) and `'Mouse2'` (right).
+- Opening the panel frees the mouse, so buttons in it can be clicked right away.
+- Players can use emotes in your game with **T**, except while the panel covers the middle of the screen. `game.setEmotes(false)` switches them off (Tic-tac-toe does).
 - `game.anim` only changes what this screen shows. Send a message so the other players call it too (Castle Wars does this for swings, blocks and rolls).
 - If the minigame used `teleport`, the player is put back at the hangout's spawn point when they leave it.
 
@@ -261,9 +267,9 @@ game.world.build('hall', [
 - `tex`: `brick stone cobble wood grass dirt metal plaster tile roof sand snow marble cloth lava water paper` (grey, tinted by `color`).
 - also `solid`, `hide`, `glow`, `metal`, `opacity`. The six lamps nearest the camera give real light.
 
-**Models.** `game.world.add(id, { shape: 'parts', parts: [items], p, r, size })` makes one object from many pieces (a gun, a door, a banner). It can be attached to a hand; `fp: [0.28, -0.24, -0.55]` in the attach options places it in front of the camera in first person.
+**Models.** `game.world.add(id, { shape: 'parts', parts: [items], p, r, size })` makes one object from many pieces (a gun, a door, a banner). It can be attached to a hand; `fp: [0.28, -0.24, -0.55]` in the attach options places it in front of the camera in first person (x right, y up, -z forward), `fpRot: [x, y, z]` turns it there and `fpScale` changes its size. Swings, blocks, recoil and reloads move it by themselves.
 
-**Figures.** `shape: 'humanoid'` gear also takes `body: 'human'|'zombie'|'skeleton'|'beast'|'dragon'`, `bulk`, `armor`, `ragged`, `spikes`, `horns`, `hunch`, `wings`, `glow`, `trim`, `helmet: 'horned'|'hood'` and weapons `greatsword mace dagger scythe staff`. More poses: `crawl climb cast roar charge stagger kneel sweep fly breathe`.
+**Figures.** `shape: 'humanoid'` gear also takes `body: 'human'|'zombie'|'skeleton'|'beast'|'dragon'`, `bulk`, `armor`, `ragged`, `spikes`, `horns`, `hunch`, `wings`, `glow`, `trim`, `helmet: 'horned'|'hood'`, `offhand: 'wine'` (a glass in the left hand) and weapons `greatsword mace dagger scythe staff`. More poses: `crawl climb cast roar charge stagger kneel sweep fly breathe`.
 
 **Look and sound** (only on this screen; send a message so that others play it too):
 
@@ -279,9 +285,9 @@ game.music('boss');                                       // camp siege boss dre
 game.screen({ cross: 'cross', spread: 8, hit: 'head', hurt: 0.4, low: 0, flash: '#ffffff', shake: 0.3 });
 ```
 
-**Aiming.** `game.setCamera({ mode: 'shoulder' })` is an over-the-shoulder camera; the crosshair is always the exact center of the screen. `tick` and `key` events carry `cam: { p, d }`: shoot along that ray, ignore what is nearer than the player, and fire from the muzzle to the point it hits. `game.setCamera(null)` goes back to normal.
+**Aiming.** `game.setCamera({ mode: 'shoulder' })` is an over-the-shoulder camera; the crosshair is always the exact center of the screen. `tick` and `key` events carry `cam: { p, d }`: shoot along that ray, ignore what is nearer than the player, and fire from the muzzle to the point it hits. `game.setCamera(null)` goes back to normal. `game.look([x, y, z], 0.3)` turns my view towards a point; call it on every tick for as long as it should hold (the Auto Aim of Zombies does).
 
-**Outfits and moves.** `game.wear(playerId, { helmet: 'full', armor: true, metal, plume, cape })` dresses a player's avatar on this screen (the visor lifts while they talk). `game.anim` also knows `stab recoil reload drink hit downed die cheer`, `slash` has `style: 'right'|'left'|'overhead'|'thrust'|'spin'`, and `aim` takes a `pitch`. `game.setMove` also takes `jumpPower`.
+**Outfits and moves.** `game.wear(playerId, { helmet: 'full', armor: true, metal, plume, cape })` dresses a player's avatar on this screen (the visor lifts while they talk). `tier: 0..3` makes the armor richer (gold, spikes, a ring of light) and `glow: '#66e0ff'` is the color of its shining parts. `game.anim` also knows `stab recoil reload drink hit downed die cheer`, `slash` has `style: 'right'|'left'|'overhead'|'thrust'|'spin'`, and `aim` takes a `pitch`. `game.setMove` also takes `jumpPower` and `jumps` (2 = double jump, at most 3).
 
 **HUD.** `game.hud({ bars, left: { big: 1250, small: 'points' }, right: { big: '24/180', small: 'Carbine' }, prompt: 'E: open', objective: 'Find 3 fuses', boss: { name, value, max }, text, big })`.
 

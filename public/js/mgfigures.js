@@ -253,9 +253,10 @@ function cleanGear(color, gear, seed) {
     helmet: ['full', 'horned', 'hood'].includes(g.helmet) ? g.helmet : g.helmet ? 'open' : '', crown: !!g.crown,
     cape: g.cape ? hex(g.cape, '#7a1d1d') : null, wings: g.wings ? hex(g.wings, '#5a1a1a') : null,
     skin: hex(g.skin, body === 'zombie' ? '#86a06b' : body === 'skeleton' ? BONE : body === 'beast' ? null : '#e2b48c'),
-    metal: hex(g.metal, '#a3acb8'), shieldColor: hex(g.shieldColor, null), eyes: g.eyes ? hex(g.eyes, null) : null, glow: g.glow ? hex(g.glow, null) : null, trim: hex(g.trim, null),
+    metal: hex(g.metal, '#a3acb8'), shieldColor: hex(g.shieldColor, null), eyes: g.eyes ? hex(g.eyes, null) : null, glow: g.glow ? hex(g.glow, null) : null, trim: hex(g.trim, null), offhand: g.offhand === 'wine' ? 'wine' : '',
   };
   if (s.weapon === 'bow') s.shield = false;
+  if (s.shield || s.weapon === 'bow') s.offhand = '';
   // small differences (hair, a missing arm, face) come from the seed, or from the look itself: the same on every screen
   const h = seed == null ? hash(JSON.stringify(s)) : hash('s' + seed);
   s.v = h % 6;
@@ -280,6 +281,7 @@ function humanRig(s) {
     r.add('t' + k, 'hip', x * d.hx, Y.leg, 0).add('s' + k, 't' + k, x * d.hx, Y.knee, 0).add('o' + k, 's' + k, x * d.hx, Y.ank, 0);
   }
   if (s.weapon !== 'none') r.add('wp', s.weapon === 'bow' ? 'hL' : 'hR', (s.weapon === 'bow' ? -1 : 1) * d.sx, Y.hand, 0);
+  if (s.offhand) r.add('gl', 'hL', -d.sx, Y.hand - 0.01, -0.012);
   if (s.weapon === 'bow') r.add('st', 'wp', -d.sx, Y.hand, 0).add('ar', 'st', -d.sx, Y.hand, 0);
   if (s.cape) { const z = s.fat ? 0.2 : 0.13 * d.w; r.add('c1', 'ch', 0, 1.44, z).add('c2', 'c1', 0, 1.1, z + 0.02).add('c3', 'c2', 0, 0.74, z + 0.03); }
   if (s.wings) for (const [k, x] of [['L', -1], ['R', 1]]) r.add('w' + k, 'ch', x * 0.07, 1.36, 0.12 * d.w).add('v' + k, 'w' + k, x * 0.5, 1.62, 0.12 * d.w);
@@ -372,7 +374,7 @@ function buildHuman(s) {
         g.loft([ring(1.07, 0.069, [F, 1], metal), ring(1.05, 0.066, [F, 1], metal), ring(0.95, 0.055, [F, 1], metal), ring(0.905, 0.066, [F, 0.8, H, 0.2], trim)], { m: M.metal, n: 8, facet: true });
         g.ell(X, 1.145, 0.03, 0.05 * l, 0.045, 0.04 * l, { c: metal, m: M.metal, b: [A, 0.5, F, 0.5], n: 7, k: 4 });
       } else if (!Z) g.loft([ring(1.06, 0.061 * thick, [F, 1]), ring(0.95, 0.052 * thick, [F, 1]), ring(0.92, 0.054 * thick, [F, 1])], { c: s.crown ? GOLD : LEATHER, m: s.crown ? M.gold : M.leather, n: 9 });
-      hand(g, X, l * (fat ? 1.2 : 1.12), H, s.armor ? metalD : skin, s.armor ? M.metal : M.skin, k === 'R' ? s.weapon !== 'none' : s.weapon === 'bow' || s.shield, Z);
+      hand(g, X, l * (fat ? 1.2 : 1.12), H, s.armor ? metalD : skin, s.armor ? M.metal : M.skin, k === 'R' ? s.weapon !== 'none' : s.weapon === 'bow' || s.shield || !!s.offhand, Z);
     }
     // shoulder armor
     if (s.armor && !stump) {
@@ -428,6 +430,15 @@ function buildHuman(s) {
   g.curTag = TAG.weapon;
   if (s.weapon !== 'none') { g.at((s.weapon === 'bow' ? -1 : 1) * d.sx, Y.hand, 0).bone(I.wp, 1); weapon(g, s.weapon, s, { metal, trim, I }); g.reset(); }
   if (s.shield) { g.at(-d.sx - 0.055 * l - 0.03, 0.97, -0.01).bone(I.fL, 1); shield(g, s, { cloth, trim, metal }); g.reset(); }
+  if (s.offhand === 'wine') {      // a big glass of red wine: foot, stem, bowl with the wine in it, rim
+    g.at(-d.sx, Y.hand - 0.01, -0.012, 0, 0, 0, 1.25, 1.25, 1.25).bone(I.gl, 1);
+    const gc = '#e4f0f2', wine = '#8c0f2c';
+    g.loft([[-0.075, 0.05, 0.05], [-0.068, 0.046, 0.046], [-0.058, 0.01, 0.01], [0.055, 0.0085, 0.0085], [0.066, 0.02, 0.02]], { c: gc, m: M.glass, n: 14 });
+    g.loft([[0.066, 0.02, 0.02], [0.085, 0.046, 0.046], [0.115, 0.063, 0.063], [0.142, 0.066, 0.066]], { c: wine, m: M.glass, n: 16 });
+    g.loft([[0.142, 0.066, 0.066], [0.175, 0.062, 0.062], [0.2, 0.054, 0.054], [0.198, 0.05, 0.05], [0.158, 0.058, 0.058]], { c: gc, m: M.glass, n: 16, cap: 0 });
+    g.ell(0, 0.158, 0, 0.058, 0.004, 0.058, { c: '#5e0a1e', m: M.wet, n: 14, k: 3 });
+    g.reset();
+  }
   g.curTag = 0;
   const geo = g.build();
   const top = 1.83 + (s.helmet === 'full' ? 0.2 : s.helmet === 'horned' || s.horns ? 0.14 : s.crown ? 0.1 : s.helmet === 'open' ? 0.06 : 0);
@@ -1031,7 +1042,7 @@ class HumanFig {
     this.b = map; this.skeleton = skeleton; this.rootBone = list[0]; this.built = built; this.s = s; this.d = built.d;
     for (const n of ['hip', 'sp', 'ch', 'nk', 'hd']) map[n].rotation.order = 'YXZ';
     map.tL.rotation.order = map.tR.rotation.order = 'ZXY'; map.aL.rotation.order = map.aR.rotation.order = 'XZY';
-    this.zombie = s.body === 'zombie'; this.two = !s.shield && (s.weapon === 'greatsword' || s.weapon === 'scythe' || (s.weapon === 'axe' && true)); this.fists = s.weapon === 'none' && !this.zombie && s.body !== 'skeleton';
+    this.zombie = s.body === 'zombie'; this.two = !s.shield && !s.offhand && (s.weapon === 'greatsword' || s.weapon === 'scythe' || (s.weapon === 'axe' && true)); this.fists = s.weapon === 'none' && !this.zombie && s.body !== 'skeleton';
     this.style = styleOf(this); this.hunch = (this.zombie ? 0.55 : s.body === 'skeleton' ? 0.16 : 0) + (s.hunch ? 0.55 : 0); this.calm = this.zombie ? 0.4 : 1; this.br = this.zombie ? 1.2 : s.fat ? 1.35 : 1.7;
     this.off = Math.random() * 20; this.ph = Math.random(); this.v = 0; this.mv = 0; this.run = 0; this.S = 0.5; this.sf = 0.6; this.lean = 0; this.crouch = 0; this.cr = 0; this.t = 0; this.u = 0; this.side = 1; this.fall = 0; this.lie = 0.2;
     map.hd.scale.setScalar(HEAD * this.d.head * (1 + max(0, s.bulk - 1) * 0.14 + (s.fat ? 0.05 : 0))); map.nk.position.y -= 0.03;
@@ -1046,7 +1057,13 @@ class HumanFig {
     const b = this.b, d = this.d;
     b.hip.position.set(O[PX], Y.hip + O[PY], O[PZ]); b.hip.rotation.set(O[PRX], O[PRY], O[PRZ]);
     b.sp.rotation.set(O[SPX], O[SPY], O[SPZ]); b.ch.rotation.set(O[CHX], O[CHY], O[CHZ]); b.nk.rotation.set(O[NKX], O[NKY], O[NKZ]); b.hd.rotation.set(O[HDX], O[HDY], O[HDZ]); b.jw.rotation.x = -O[JAW];
-    b.aL.rotation.set(O[LSX], O[LSY], O[LSZ]); b.fL.rotation.x = O[LEX]; b.hL.rotation.x = O[LHX]; b.aR.rotation.set(O[RSX], O[RSY], O[RSZ]); b.fR.rotation.x = O[REX]; b.hR.rotation.x = O[RHX];
+    if (this.s.offhand) {   // the glass is held up in front of the shoulder, level, and he takes a sip now and then
+      const k = 1 - min(1, O[DROP] * 3), c = (this.t + this.off) % 6.5, sip = this.pose === 'idle' || this.pose === 'walk' ? ss(0, 0.45, c) * (1 - ss(1.3, 1.8, c)) : 0, f = this.s.fat ? 0.18 : 0;
+      b.aL.rotation.set(mixn(O[LSX], 0.5 + f + 0.5 * sip, k * 0.88), mixn(O[LSY], -0.15 - 0.55 * sip, k), mixn(O[LSZ], -0.34 - f, k * 0.88)); b.fL.rotation.x = mixn(O[LEX], 1.5 + 0.62 * sip, k * 0.9); b.hL.rotation.x = mixn(O[LHX], 0, k);
+      _q2.copy(b.hip.quaternion).multiply(b.sp.quaternion).multiply(b.ch.quaternion).multiply(b.aL.quaternion).multiply(b.fL.quaternion).multiply(b.hL.quaternion).invert();
+      b.gl.quaternion.copy(_q2).multiply(_q3.setFromEuler(_e.set(-0.75 * sip + 0.05 * sin(this.t * 3.1), 0, 0.05 * sin(this.t * 2.3), 'XYZ'))); b.gl.scale.setScalar(k > 0.05 ? 1 : 0.001);
+    } else { b.aL.rotation.set(O[LSX], O[LSY], O[LSZ]); b.fL.rotation.x = O[LEX]; b.hL.rotation.x = O[LHX]; }
+    b.aR.rotation.set(O[RSX], O[RSY], O[RSZ]); b.fR.rotation.x = O[REX]; b.hR.rotation.x = O[RHX];
     // legs
     _q.copy(b.hip.quaternion).invert();
     this.leg(b.tL, b.sL, b.oL, -d.hx, O, LFX, LTX); this.leg(b.tR, b.sR, b.oR, d.hx, O, RFX, RTX);
@@ -1471,7 +1488,7 @@ export function buildFigure({ color, size, gear, seed } = {}) {
       was = pose; pose = want; still = false;
       if (pose === 'dead') { groundPoses(f); f.lie = built.gy[1]; if (f.dragon) { f.nk = built.nk; f.tl = built.tl; f.wl = built.wl; } }
       else if (pose === 'crawl') { groundPoses(f); f.lie = built.gy[1] + 0.03; }
-      f.begin(pose, was); f.u = first && pose === 'dead' ? 10 : 0; from.set(out); fade = 0; dur = first ? 0 : FADE[pose] ?? 0.2; if (was === 'dead') dur = 0.35;
+      f.pose = pose; f.begin(pose, was); f.u = first && pose === 'dead' ? 10 : 0; from.set(out); fade = 0; dur = first ? 0 : FADE[pose] ?? 0.2; if (was === 'dead') dur = 0.35;
       if ((was === 'attack' || was === 'sweep') && dur > 0.1) dur = 0.32;
     }
     const since = t - hitAt, hurt = since >= 0 && since < 0.7;

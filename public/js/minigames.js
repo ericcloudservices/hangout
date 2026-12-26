@@ -4,6 +4,7 @@
 // allow-same-origin), so they cannot touch the main game, its cookies, storage or microphone. They talk
 // to this manager only through postMessage, and this manager talks to the server with {t:'mg'} messages.
 // All text from minigames or other players is shown with textContent only.
+import { FirstPerson } from './mgfirst.js';
 import * as THREE from 'three';
 import { Effects, Sound, ScreenFX, ColliderSet, partsGroup, base, TEXTURES, PART_SHAPES, FX_KINDS, SOUND_NAMES, MUSIC_NAMES } from './mgfx.js';
 import { buildFigure, POSES, WEAPONS } from './mgfigures.js';
@@ -179,7 +180,7 @@ function cleanProps(p, base = {}) {
       body: ['zombie', 'skeleton', 'beast', 'dragon'].includes(g.body) ? g.body : 'human',
       bulk: finite(g.bulk) ? Math.round(clamp(g.bulk, 0.5, 2.2) * 20) / 20 : 1,
       armor: !!g.armor, ragged: !!g.ragged, spikes: !!g.spikes, horns: !!g.horns, hunch: !!g.hunch,
-      wings: g.wings ? col(g.wings, '#3a1420') : null, glow: g.glow ? col(g.glow, null) : null, trim: g.trim ? col(g.trim, null) : null,
+      wings: g.wings ? col(g.wings, '#3a1420') : null, glow: g.glow ? col(g.glow, null) : null, offhand: g.offhand === 'wine' ? 'wine' : null, trim: g.trim ? col(g.trim, null) : null,
     };
   }
   return o;
@@ -253,7 +254,7 @@ export class Minigames {
     this.sound = new Sound(camera);
     this.screen = new ScreenFX();
     this.fx = null;          // created when a game uses it
-    this.fpKick = 0;
+    this.first = new FirstPerson();
     this.sessions = [];
     this.known = new Set();
     this.cur = null;          // current session context
@@ -387,7 +388,7 @@ export class Minigames {
     this.camera.updateMatrixWorld();
     if (this.fx) { this.fx.viewH = this.canvas?.height || 700; this.fx.update(dt); }
     this.screen.update(dt);
-    this.fpKick *= Math.exp(-dt * 14);
+    this.first.update(dt, this.getMe()?.p);
     let players = null;
     if (c.solids.size && this.world.collisionMeshes !== c.solidRef) {
       // The map was (re)loaded and replaced the collision list: put our solid objects back in.
@@ -429,9 +430,7 @@ export class Minigames {
           o.holder.visible = pr.visible !== false;
           if (o.attach.fp && pl.object3D && !pl.object3D.visible && o.attach.playerId === this._myId()) {
             // first person: hold it in front of the camera
-            const f = o.attach.fp;
-            _m1.makeTranslation(f[0], f[1], f[2] + this.fpKick * 0.12);
-            _m2.multiplyMatrices(this.camera.matrixWorld, _m1).decompose(o.holder.position, o.holder.quaternion, o.holder.scale);
+            this.first.place(o, o.attach.fp, o.attach.hand, this.camera, dt, _m2).decompose(o.holder.position, o.holder.quaternion, o.holder.scale);
             o.handMode = true;
             continue;
           }
@@ -486,6 +485,12 @@ export class Minigames {
     return out;
   }
   _fx() { if (!this.fx) this.fx = new Effects({ root: this.root, camera: this.camera, world: this.world }); return this.fx; }
+  /** Emotes are fine in games that play in the 3D world; not while a page like Tic-Tac-Toe covers the view (game.setEmotes decides). */
+  get emotesAllowed() { const c = this.cur; return !c || (c.emotes ?? true) && !(c.panel.visible && c.iframe && (c.panel.position === 'center' || !c.ready)); }
+  /** The own player jumped again in the air: a puff under the feet. */
+  airJump(p) { if (!this.cur) return; this._fx().play('dust', { p, count: 0.9, scale: 0.8 }); this._fx().play('ring', { p, r: 1.1, dur: 0.28, color: '#e8f4ff' }); this.sound.play('swing', { p, vol: 0.5, rate: 1.5 }); }
+  /** Session a player is in, or null. */
+  sessionOf(id) { return this.sessions.find((s) => Array.isArray(s.players) && s.players.includes(id)) || null; }
   /** Camera shake for main.js: 0..1.2 */
   get shake() { return this.fx ? this.fx.shake : 0; }
   _players() {
@@ -579,7 +584,7 @@ export class Minigames {
     try { this.movement?.reset(); } catch { /* ignore */ }
     try { this.setCameraMode?.(null); this.world.setEnvironment?.(null); } catch (err) { console.warn(err); }
     if (this.fx) { this.fx.dispose(); this.fx = null; }
-    this.sound.stop(); this.screen.reset(); this.fpKick = 0; this._hudKey = null;
+    this.sound.stop(); this.screen.reset(); this.first.reset(); this._hudKey = null;
     for (const pl of this._players()) { try { const av = this.avatarOf?.(pl.id); for (const n of ['block', 'aim', 'downed', 'die']) av?.playAnim(n, { on: false }); av?.setOutfit?.(null); } catch { /* ignore */ } }
     this._hud(null);
     this._tearing = null;
@@ -689,7 +694,7 @@ export class Minigames {
       case 'wear': {
         if (typeof m.playerId !== 'string' || !c.limits.anim()) return;
         const o = m.spec;
-        const spec = o && typeof o === 'object' ? { helmet: ['full', 'horned'].includes(o.helmet) ? o.helmet : null, armor: !!o.armor, metal: hex(o.metal, '#b9c2cc'), plume: hex(o.plume, null), cape: hex(o.cape, null) } : null;
+        const spec = o && typeof o === 'object' ? { helmet: ['full', 'horned'].includes(o.helmet) ? o.helmet : null, armor: !!o.armor, metal: hex(o.metal, '#b9c2cc'), plume: hex(o.plume, null), cape: hex(o.cape, null), tier: Math.round(num(o.tier, 0, 3, 0)), glow: hex(o.glow, null) } : null;
         try { this.avatarOf?.(m.playerId)?.setOutfit?.(spec); } catch (err) { console.warn(err); }
         return;
       }
@@ -715,7 +720,14 @@ export class Minigames {
         if ('frozen' in o) mods.frozen = !!o.frozen;
         if ('jump' in o) mods.jump = o.jump !== false;
         if (finite(o.jumpPower)) mods.jumpPower = clamp(o.jumpPower, 0, 2);
+        if (finite(o.jumps)) mods.jumps = clamp(Math.round(o.jumps), 1, 3);
         try { this.movement?.set(mods); } catch (err) { console.warn(err); }
+        return;
+      }
+      case 'setEmotes': c.emotes = !!m.on; return;
+      case 'look': {
+        const p = Array.isArray(m.p) && m.p.length === 3 && m.p.every(finite) ? m.p.map((v) => clamp(v, -LIMIT, LIMIT)) : null;
+        try { this.movement?.look?.(p, finite(m.k) ? clamp(m.k, 0.01, 1) : 0.2); } catch (err) { console.warn(err); }
         return;
       }
       case 'setTickRate':
@@ -730,9 +742,9 @@ export class Minigames {
         if (finite(o.pitch)) opts.pitch = clamp(o.pitch, -1.5, 1.5);
         if (finite(o.amount)) opts.amount = clamp(o.amount, 0, 3);
         if (SLASHES.has(o.style)) opts.style = o.style;
-        if (m.name === 'recoil' && m.playerId === this._myId()) this.fpKick = Math.min(1.5, this.fpKick + (opts.amount ?? 1) * 0.6);
         if (Array.isArray(o.dir) && o.dir.length >= 2 && finite(o.dir[0]) && finite(o.dir[1])) opts.dir = [o.dir[0], o.dir[1]];
         if ('on' in o) opts.on = !!o.on;
+        if (m.playerId === this._myId()) this.first.anim(m.name, opts);
         try { this.avatarOf?.(m.playerId)?.playAnim(m.name, opts); } catch (err) { console.warn(err); }
         return;
       }
@@ -759,6 +771,7 @@ export class Minigames {
         if (finite(o.width)) pnl.width = clamp(Math.round(o.width), 160, 1600);
         if (finite(o.height)) pnl.height = clamp(Math.round(o.height), 100, 1200);
         if (['center', 'right', 'left'].includes(o.position)) pnl.position = o.position;
+        if (o.close === 'hide' || o.close === 'leave') pnl.close = o.close;
         this._applyPanel();
         return;
       }
@@ -816,7 +829,7 @@ export class Minigames {
         const v3 = (a, lim) => Array.isArray(a) && a.length === 3 && a.every(finite) ? a.map((v) => clamp(v, -lim, lim)) : null;
         const hand = ao.hand === 'left' || ao.hand === 'right' ? ao.hand : null;
         o.attach = { playerId: String(m.playerId), offsetY: finite(m.offsetY) ? clamp(m.offsetY, -50, 50) : 2.3, offset: off, followYaw: !!ao.followYaw,
-          fp: v3(ao.fp, 3), hand, handOffset: v3(ao.handOffset, 3) || [0, 0, 0], handRot: v3(ao.handRot, 7) || [0, 0, 0] };
+          fp: v3(ao.fp, 3) ? { p: v3(ao.fp, 3), rot: v3(ao.fpRot, 7) || [0, 0, 0], scale: finite(ao.fpScale) ? clamp(ao.fpScale, 0.05, 5) : 1 } : null, hand, handOffset: v3(ao.handOffset, 3) || [0, 0, 0], handRot: v3(ao.handRot, 7) || [0, 0, 0] };
         return;
       }
       default: return;
@@ -993,7 +1006,7 @@ export class Minigames {
   _forwardKey(e) {
     const c = this.cur;
     if (!c || !c.ready || c.panel.visible || e.repeat || isTyping()) return;
-    if (!this.dom.menu.classList.contains('hidden')) return;
+    if (!this.dom.menu.classList.contains('hidden') || (e.type === 'keydown' && document.body.classList.contains('emote-open'))) return;
     this._post({ type: 'key', code: e.code, key: e.key, down: e.type === 'keydown', cam: this._cam() });
   }
 
@@ -1043,9 +1056,11 @@ export class Minigames {
     panel.id = 'mg-panel';
     const ph = el('div', 'mg-panel-head');
     const panelTitle = el('span', 'mg-title', '');
+    // ✕ leaves games that live in this window; a 3D game keeps running and only its window closes (setPanel({ close: 'hide' })).
+    const panelClose = button('✕', 'icon', 'Leave this minigame', () => { if (this.cur?.panel.close === 'hide') this._setPanelVisible(false); else this.leave(); });
     ph.append(panelTitle,
       button('–', 'icon', 'Hide the panel (the game keeps running)', () => this._setPanelVisible(false)),
-      button('✕', 'icon', 'Leave this minigame', () => this.leave()));
+      panelClose);
     const frameWrap = el('div', 'mg-frame-wrap');
     panel.append(ph, frameWrap);
     hud.appendChild(panel);
@@ -1065,7 +1080,7 @@ export class Minigames {
 
     // Invites live in the toast column.
     this.invites = new Map();
-    this.dom = { btn, menu, running, local, urlInput, panel, panelTitle, frameWrap, chip, chipTitle, chipPanel, score };
+    this.dom = { btn, menu, running, local, urlInput, panel, panelClose, panelTitle, frameWrap, chip, chipTitle, chipPanel, score };
   }
 
   toggleMenu(force) {
@@ -1222,6 +1237,10 @@ export class Minigames {
     if (!c || !c.iframe) { p.classList.add('hidden'); return; }
     p.classList.remove('hidden');
     const pnl = c.panel;
+    this.dom.panelClose.title = pnl.close === 'hide' ? 'Close this window (the game goes on)' : 'Leave this minigame';
+    // A window just opened: give the mouse back, or every click would still go to the 3D view behind it.
+    if (pnl.visible && !c.panelShown && document.pointerLockElement) document.exitPointerLock?.();
+    c.panelShown = pnl.visible;
     // Hidden = kept alive but invisible (a 3D "world" game).
     p.classList.toggle('mg-hidden', !pnl.visible);
     p.dataset.pos = pnl.position;

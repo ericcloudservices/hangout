@@ -1,7 +1,8 @@
 {
   "title": "Castle Wars",
-  "description": "A campaign of five castles for 1 to 8 knights. Take the war camps, bring up the ram, find the rune seals in a maze that is different every time, and slay the king. A dragon guards the last castle.",
+  "description": "A campaign of five castles for 1 to 8 knights. Take the war camps, smash the drawbridge, find the champions in a maze that is different every time, and slay the king. A dragon guards the last castle.",
   "icon": "🏰",
   "minPlayers": 1,
-  "maxPlayers": 8
+  "maxPlayers": 8,
+  "voice": "proximity"
 }

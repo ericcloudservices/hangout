@@ -6,7 +6,7 @@ over their microphones, and **an avatar's mouth moves when that player talks**. 
 models made in Blender (`.glb`)** to use as their avatar or as the shared map.
 
 - No accounts and no installs for players: it's just a web page (desktop, phone, or a WebXR headset).
-- Voice chat is peer-to-peer WebRTC with distance-based volume. Lip sync is driven by each player's own mic level.
+- Voice chat is peer-to-peer WebRTC. Everybody hears everybody at full volume; only in Castle Wars do voices fade with the distance. Lip sync is driven by each player's own mic level.
 - Works on a LAN with no internet connection: three.js is served by the laptop itself, not a CDN.
 - Uploaded avatars and the current map are saved on the laptop and survive restarts.
 
@@ -77,11 +77,11 @@ on its next start, and everyone accepts the warning once more. To avoid that, gi
 | Turn left / right | **← →** (the camera turns with you) |
 | Step sideways | **A D** |
 | Run | hold **Shift** |
-| Jump | **Space** |
+| Jump | **Space** (press again in the air for a double jump in Castle Wars) |
 | Turn with the mouse | drag, or click to lock the pointer (wheel zooms the third-person camera) |
 | Free look | **C** or the button in the top bar: the mouse moves only the camera; press again to lock it behind you |
 | First / third person | **V** |
-| Emotes | **B** opens the wheel, or press **1** to **8**: wave, dance, cheer, laugh, point, clap, flex, sit |
+| Emotes | **B** opens the wheel, or press **1** to **8**: wave, dance, cheer, laugh, point, clap, flex, sit. Inside a game: **T**, then a number |
 | Change skin | the shirt button in the top bar |
 | Start a game at a portal | stand in the gate and press **E** (or tap the prompt) |
 | Chat | **Enter** to type, Enter to send, Esc to cancel |
@@ -129,7 +129,7 @@ Open the **Games** menu (gamepad button) or walk into one of the five gates in t
 "Join?" prompt. Starting a game that is already running joins it, so everybody plays in the same world.
 
 - **On the host:** every folder in `minigames/` with an `index.html` shows up in the menu. Included examples:
-  Tic-tac-toe, Coin Rush, Tag, **Zombies** (co-op survival on two maps with several floors, ten kinds of zombie, guns, a knife, ammo crates, bosses and a way to escape) and **Castle Wars** (a co-op campaign of five castles, each with its own king and a maze and throne room that change every time, ending with a dragon). Add or delete a folder to install or uninstall a game. No restart needed.
+  Tic-tac-toe, Coin Rush, Tag, **Zombies** (co-op survival on two maps with several floors, ten kinds of zombie, guns, a knife, ammo crates, bonuses like Auto Aim, bosses and a way to escape) and **Castle Wars** (a co-op campaign of five castles, each with its own king; mazes, champions and throne rooms change every time, the difficulty follows the number of players, every castle ends with leaderboards, and New Game+ adds elemental runes for the sword). Add or delete a folder to install or uninstall a game. No restart needed.
 - **Made by friends:** a friend hosts their minigame anywhere (GitHub Pages is free) and pastes the link under
   "Start a minigame from a link". Nothing is uploaded to your server.
 - **Make your own:** copy `minigames/_template/`. Guide: [minigames/README.md](minigames/README.md). Full SDK

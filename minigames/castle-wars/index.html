@@ -50,6 +50,19 @@
   table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0; }
   th { text-align: left; font-weight: 600; opacity: .7; padding: 3px 6px; border-bottom: 1px solid var(--line); }
   td { padding: 4px 6px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 4px; }
+  .cat { border: 1px solid var(--line); border-radius: 12px; padding: 8px 9px 9px; background: linear-gradient(180deg, rgba(255,214,130,.09), rgba(255,255,255,.03)); min-width: 0; }
+  .cat h3 { margin: 0 0 5px; font: 700 13px/1.2 Georgia, serif; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rank { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px; align-items: center; padding: 2px 6px 2px 3px; margin-top: 3px; border-radius: 6px; font-size: 12.5px; overflow: hidden; background: rgba(0,0,0,.24); }
+  .rank::before { content: ''; position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--c); opacity: .38; }
+  .rank > * { position: relative; }
+  .rank span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rank b { font-variant-numeric: tabular-nums; }
+  .rank em { font-style: normal; text-align: center; font-size: 12px; opacity: .85; }
+  .rank.me { outline: 1px solid rgba(255,207,90,.65); outline-offset: -1px; }
+  .mvp { display: inline-block; margin: 2px 0 0; padding: 5px 12px; border-radius: 999px; background: linear-gradient(90deg, rgba(255,207,90,.32), rgba(255,207,90,.06)); font-weight: 700; }
+  .item.on { border-color: var(--gold); background: rgba(255,207,90,.13); }
+  .item .two { display: grid; gap: 4px; }
   .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 </style>
 </head>
@@ -57,8 +70,8 @@
 <div class="wrap">
   <div id="lobby">
     <h1>🏰 Castle <span>Wars</span></h1>
-    <p>Five kings, five castles, one campaign. Burn the war camps, bring the <b>battering ram</b> to the gate, break the <b>three rune seals</b>
-       hidden in the maze, then hunt the fat king through his throne room. Every castle is built differently each time, and so is the place of the throne room.</p>
+    <p>Five kings, five castles, one campaign. Burn the war camps, smash the chains of the drawbridge, bring the <b>battering ram</b> to the gate, break the <b>three rune seals</b>
+       hidden in the maze, then hunt the fat king through his throne room. Every castle is built anew each time: another kind of maze, other champions in other places, another throne room.</p>
     <h2>Start at castle</h2>
     <div class="castles" id="castles"></div>
     <div class="row" style="margin-top:8px">
@@ -66,6 +79,7 @@
       <span class="seg" id="diffs"></span>
       <span class="muted" id="startGold"></span>
     </div>
+    <p class="muted" id="crowd" style="margin-bottom:0"></p>
     <h2>Controls</h2>
     <div class="keys" id="keys"></div>
     <p class="muted">Raise your shield just before a blow lands to <b>parry</b> it: the attacker is left open and takes double damage.
@@ -81,13 +95,9 @@
     <div class="top"><h1>🏰 Castle <span>Wars</span></h1><span class="muted" id="resWhere"></span></div>
     <div id="resultBig" class="big"></div>
     <p id="resultText"></p>
-    <table id="resultTable"></table>
-  </div>
-
-  <div id="shopBox" hidden>
-    <div class="top"><h2 style="margin:8px 0">⚒️ Quartermaster</h2><span class="purse" id="purse"></span></div>
-    <div class="shop" id="shop"></div>
-    <p class="muted">Upgrades stay with you for the whole campaign.</p>
+    <div class="top" style="margin-top:4px"><h2 style="margin:6px 0 0">🏆 Leaderboards</h2><span class="seg" id="boardSel"></span></div>
+    <div id="mvp"></div>
+    <div class="board" id="board"></div>
   </div>
 
   <div class="row" id="resultRow" hidden>
@@ -95,7 +105,14 @@
     <button id="exit" class="secondary">Back to the hangout</button>
     <span id="nextWait" class="muted"></span>
   </div>
-  <div class="row" id="shopRow" hidden><button id="shopClose">Back to the fight</button><span class="muted">Or press the ▣ button.</span></div>
+  <div id="shopBox" hidden>
+    <div class="top"><h2 style="margin:8px 0">⚒️ Quartermaster</h2><span class="purse" id="purse"></span></div>
+    <div class="shop" id="shop"></div>
+    <div id="runeBox"></div>
+    <p class="muted">Upgrades stay with you for the whole campaign and beyond.</p>
+  </div>
+
+  <div class="row" id="shopRow" hidden><button id="shopClose">Back to the fight</button><span class="muted">The ✕ closes the shop, too.</span></div>
 </div>
 <script>
 (async function () {
@@ -224,6 +241,29 @@
     { field: 'NNNNNXHHAN', maze: 'NNNXNHNKN', wall: 'A', captain: 'O' },
     { field: 'FRKHHMSROF', maze: 'RSKHMFRKO', wall: 'A', captain: 'O' },
   ];
+  // What makes a champion different this time. Every castle deals them out anew (see generate()).
+  const TRAITS = [
+    { id: 'swift', name: 'the Swift', icon: '💨', sz: 0.92, sp: 1.32, cd: 0.7, wu: 0.86, hp: 0.92 },
+    { id: 'giant', name: 'the Giant', icon: '🗿', sz: 1.34, sp: 0.92, rg: 0.6, dmg: 1.12, hp: 1.3 },
+    { id: 'undying', name: 'the Undying', icon: '💚', regen: 0.022 },
+    { id: 'iron', name: 'the Ironclad', icon: '🛡️', armor: 0.72, posture: 1.6 },
+    { id: 'storm', name: 'the Stormcaller', icon: '⛈️', moves: ['rain', 'rain', 'ringburst'] },
+    { id: 'warlord', name: 'the Warlord', icon: '📯', guards: 3 },
+    { id: 'frenzy', name: 'the Frenzied', icon: '🔥', frenzy: true },
+  ];
+  // Kinds of mazes. newest: chance to dig on from the last cell (long corridors) instead of an old one (many forks);
+  // keep: chance to go straight on ('dir') or along a ring ('ring'); loops: extra openings; courts: open yards.
+  const MAZES = [
+    { name: 'the Winding Maze', newest: 1, keep: 0, loops: [0.05, 0.12] },
+    { name: 'the Thicket of Forks', newest: 0.3, keep: 0, loops: [0.08, 0.15] },
+    { name: 'the Long Halls', newest: 0.96, keep: 0.82, by: 'dir', loops: [0.07, 0.13] },
+    { name: 'the Broken Courts', newest: 0.9, keep: 0.3, by: 'dir', loops: [0.06, 0.1], courts: [5, 7] },
+    { name: 'the Endless Rings', newest: 0.97, keep: 0.86, by: 'ring', loops: [0.06, 0.12], courts: [0, 1] },
+    { name: 'the Fallen Ruins', newest: 0.7, keep: 0.4, by: 'dir', loops: [0.24, 0.32], courts: [2, 4] },
+  ];
+  // Other looks for the maze walls of each castle; the first one is the castle's own.
+  const MAZE_LOOKS = [[null, ['#6b9a4c', 'grass'], ['#a8988a', 'stone']], [null, ['#d9ecf9', 'snow'], ['#7f95b6', 'brick']], [null, ['#c78a58', 'brick'], ['#d8c4a0', 'stone']], [null, ['#4f5f3e', 'grass'], ['#645c52', 'brick']], [null, ['#5e332c', 'brick'], ['#3c3540', 'stone']]];
+
   const CHAMPS = [
     [['Sir Aldous Hedgebreaker', ['leap', 'combo']], ['Dame Petra Thornshield', ['charge', 'combo']], ['Hob the Gatekeeper', ['spin', 'combo']], ['Captain Rusk', ['combo', 'leap']], ['Captain Marrow', ['combo', 'charge']]],
     [['Yrsa Winterhowl', ['charge', 'combo', 'nova']], ['Brock Icebeard', ['leap', 'combo']], ['Sigrun the Pale', ['fan', 'combo']], ['Captain Hask', ['spin', 'combo']], ['Captain Dagny', ['leap', 'combo']]],
@@ -265,9 +305,10 @@
       case 'M': return { color: ['#5b3580', '#6fa8d8', '#a33a2a', '#3f5a34', '#7a1f1a'][c], gear: { body, weapon: 'staff', helmet: 'hood', cape: shade(t.banner, -0.3), eyes: ELEM[c].color, glow: ELEM[c].color, metal } };
       case 'N': return { color: '#6f6a58', gear: { body: 'skeleton', weapon: ['sword', 'axe', 'spear'][v % 3], ragged: true, helmet: v % 2 === 0, metal: '#8a8f7a', eyes: '#8dff6a', shield: v === 0 } };
       case 'X': return { color: '#2d2440', gear: { body: 'skeleton', weapon: 'staff', helmet: 'hood', cape: '#3b2a5c', eyes: '#b06bff', glow: '#8dff6a', ragged: true } };
-      case 'O': return { color: shade(cloth, -0.1), gear: { body: undead ? 'zombie' : 'human', weapon: 'mace', bulk: 1.65, fat: true, hunch: true, skin: ['#8fa86a', '#9fb8d8', '#c98a5a', '#7f9a5c', '#7a3f34'][c], metal, eyes: eyes || '#ffcf4a', helmet: v % 2 ? 'horned' : false, spikes: c > 2, ragged: true } };
+      case 'O': if (c === 4) return { color: ['#8a1c14', '#6a1220', '#9a2f16'][v % 3], gear: { body: 'human', weapon: ['axe', 'greatsword', 'mace'][v % 3], bulk: 1.5, horns: true, wings: ['#5a1210', '#3a1420', '#7a2412'][v % 3], skin: ['#94201a', '#7a1420', '#a8321a'][v % 3], eyes: '#ffd23a', glow: '#ff6a1f', spikes: true, ragged: true, metal: '#2c2830' } };   // demons
+        return { color: shade(cloth, -0.1), gear: { body: undead ? 'zombie' : 'human', weapon: 'mace', bulk: 1.65, fat: true, hunch: true, skin: ['#8fa86a', '#9fb8d8', '#c98a5a', '#7f9a5c', '#7a3f34'][c], metal, eyes: eyes || '#ffcf4a', helmet: v % 2 ? 'horned' : false, spikes: c > 2, ragged: true } };
       case 'C': return { color: shade(t.banner, -0.2), gear: { body, weapon: ['greatsword', 'axe', 'spear', 'mace', 'scythe'][v % 5], helmet: ['horned', 'full'][v % 2], armor: true, cape: t.flag, metal: shade(metal, v % 2 ? -0.25 : 0.1), eyes: ELEM[c].kind === 'none' ? '#ffcf6b' : ELEM[c].color, bulk: 1.3, spikes: c > 0, trim: t.flag, glow: c > 0 ? ELEM[c].color : undefined } };
-      case 'B': case 'Y': return { color: ['#7a1d6b', '#24508f', '#1f8c92', '#4b2a63', '#7a1410'][c], gear: { body: undead ? 'zombie' : 'human', weapon: ['axe', 'greatsword', 'scythe', 'scythe', 'greatsword'][c], crown: true, fat: true, bulk: 1.35, armor: c === 1 || c === 4, cape: ['#c9a227', '#e9f3ff', '#ffd34d', '#2b1c3c', '#ff6a1f'][c], skin: ['#e8b89a', '#bcd4ea', '#c98d5e', '#8fae78', '#c97a5a'][c], metal: ['#d9b23c', '#a8d4f0', '#ffd34d', '#8dff9a', '#5a4a50'][c], eyes: c ? ELEM[c].color : undefined, glow: c > 2 ? ELEM[c].color : undefined, trim: '#ffd34d' } };
+      case 'B': case 'Y': return { color: ['#7a1d6b', '#24508f', '#1f8c92', '#4b2a63', '#7a1410'][c], gear: { body: undead ? 'zombie' : 'human', weapon: ['axe', 'greatsword', 'scythe', 'scythe', 'greatsword'][c], offhand: c === 0 ? 'wine' : undefined, crown: true, fat: true, bulk: 1.35, armor: c === 1 || c === 4, cape: ['#c9a227', '#e9f3ff', '#ffd34d', '#2b1c3c', '#ff6a1f'][c], skin: ['#e8b89a', '#bcd4ea', '#c98d5e', '#8fae78', '#c97a5a'][c], metal: ['#d9b23c', '#a8d4f0', '#ffd34d', '#8dff9a', '#5a4a50'][c], eyes: c ? ELEM[c].color : undefined, glow: c > 2 ? ELEM[c].color : undefined, trim: '#ffd34d' } };
       case 'D': return { color: '#7a1f1a', gear: { body: 'dragon', wings: '#b8431c', glow: '#ff7a1f', eyes: '#ffd23a', horns: true, spikes: true, skin: '#8f2a1c', metal: '#2a1c1e' } };
       default: return { color: cloth, gear: { weapon: 'sword' } };
     }
@@ -285,6 +326,16 @@
     { style: 'left', dur: 0.4, cd: 0.36, at: 0.16, mul: 1.1, cost: 11 },
     { style: 'overhead', dur: 0.56, cd: 0.6, at: 0.27, mul: 1.8, cost: 16 },
   ];
+  // Runes for the sword, sold from New Game+ on. All can be owned, one at a time burns on the blade.
+  const RUNES = [
+    { id: 'f', icon: '🔥', name: 'Ember rune', color: '#ff7a2b', text: 'Blows set enemies on fire' },
+    { id: 'i', icon: '❄️', name: 'Frost rune', color: '#8fe4ff', text: 'Slows enemies, then freezes them solid' },
+    { id: 't', icon: '⚡', name: 'Storm rune', color: '#c9a2ff', text: 'Lightning jumps to enemies nearby' },
+    { id: 'b', icon: '🩸', name: 'Blood rune', color: '#ff3b5c', text: 'More damage, and every blow heals you' },
+  ];
+  const RUNE_COST = [700, 1300, 2100, 3100, 4300];
+  // Price of the next level: past the end of the list (New Game+) each level costs a third more than the one before.
+  const priceAt = (list, l) => (l < list.length ? list[l] : Math.round(list[list.length - 1] * Math.pow(1.33, l - list.length + 1) / 50) * 50);
   const UPGRADES = [
     { id: 'w', icon: '🗡️', name: 'Sharper sword', text: '+20% damage', cost: [120, 240, 420, 700, 1050, 1500, 2100] },
     { id: 'a', icon: '🛡️', name: 'Better armour', text: '-9% damage taken', cost: [120, 260, 460, 760, 1150, 1700] },
@@ -499,7 +550,7 @@
     into('field');
     g.camps = [];
     for (const s of [-1, 1]) {
-      const cx = s * rr(28, 38), cz = s * rr(-3, 11) + 13;
+      const cx = s * rr(26, 39), cz = rr(0, 33);
       const camp = { x: cx, z: cz, tents: [], fires: [] };
       const a0 = rr(0, TAU);
       for (let i = 0; i < 5; i++) {
@@ -524,6 +575,14 @@
       g.obs.push({ x: wx, z: wz, r: 1.9 });
       camp.tower = [r2(wx), r2(wz)];
       g.camps.push(camp);
+    }
+    g.winch = [[-8.6, BANK + 2.7], [8.6, BANK + 2.7]];               // the chains of the drawbridge are fixed here
+    for (const [x, z] of g.winch) {
+      it('cylinder', [x, B + 0.2, z], [3, 0.4, 3], TRIM); it('cylinder', [x, B + 0.5, z], [2.2, 0.3, 2.2], DARK);
+      for (const k of [-0.75, 0.75]) { it('box', [x + k, B + 1.5, z], [0.3, 2.4, 0.42], DWOOD); it('box', [x + k, B + 1.3, z + 0.75], [0.24, 2.2, 0.24], WOOD, { rot: [-0.6, 0, 0] }); it('sphere', [x + k, B + 2.75, z], 0.36, IRON); }
+      it('cylinder', [x, B + 1.75, z], [0.75, 1.3, 0.75], WOOD, { rot: [0, 0, Math.PI / 2] }); for (const k of [-0.45, 0, 0.45]) it('cylinder', [x + k, B + 1.75, z], [0.84, 0.12, 0.84], IRON, { rot: [0, 0, Math.PI / 2] });
+      box(x - 1, x + 1, B, B + 2.6, z - 0.5, z + 0.7, '#fff', { solid: true, hide: true });
+      g.obs.push({ x, z, r: 1.5 });
     }
     const free = (x, z, r) => Math.abs(x) > 5.5 + r && g.obs.every((o) => hyp(o.x - x, o.z - z) > o.r + r + 1.6) && g.camps.every((c) => hyp(c.x - x, c.z - z) > 13 + r);
     for (let i = 0, n = 0; i < 200 && n < 20; i++) { const x = rr(-50, 50), z = rr(-27, 58), s = rr(0.9, 2.1); if (free(x, z, s)) { rock(x, z, s); n++; } }
@@ -626,7 +685,7 @@
       it('box', [s * ((a + b) / 2 - 0.2), B + 3.75 - 0.15, (Z1 + WS0) / 2], [len, 0.3, YARD], '#ffffff', { rot: [0, 0, s * ang], solid: true, hide: true });
       box(Math.min(s * b, s * HALF), Math.max(s * b, s * HALF), B, WH, Z1, WS0, WALL, { solid: true });
       box(Math.min(s * (b - 0.1), s * HALF), Math.max(s * (b - 0.1), s * HALF), WH, WH + 0.6, Z1, Z1 + 0.25, TRIM);
-      wall(Math.min(s * 8.1, s * HALF), Math.max(s * 8.1, s * HALF), B, MH, Z1 - 0.35, Z1, T.maze);
+      g.southWall = g.southWall || []; g.southWall.push([Math.min(s * 8.1, s * HALF), Math.max(s * 8.1, s * HALF)]);
       for (let i = 0; i < 6; i++) it('box', [s * (a + 1.4 + i * 2.9), B + 1.9 + i * 1.28, Z1 + 0.12], [0.18, 1.5, 0.18], TRIM);
       torch(s * 8.45, B + 2.6, Z1 + 0.05, 0, 1);
     }
@@ -705,20 +764,35 @@
     const ks = (su, sy, sv) => (nx ? [sv, sy, su] : [su, sy, sv]);
 
     // === the maze: depth-first carve from the gate, plus some loops ==================
-    const seen = new Set([cellIdx(...GATE_CELL)]), stack = [GATE_CELL];
-    while (stack.length) {
-      const [c, r] = stack[stack.length - 1];
-      const nb = DIRS.map(([dc, dr]) => [c + dc, r + dr]).filter(([c2, r2]) => isMazeCell(g, c2, r2) && !seen.has(cellIdx(c2, r2)));
-      if (!nb.length) { stack.pop(); continue; }
-      const [c2, r2] = rp(nb);
-      g.open.add(edgeKey(c, r, c2, r2)); seen.add(cellIdx(c2, r2)); stack.push([c2, r2]);
+    // A growing tree reaches every cell; the kind of maze decides how it grows.
+    const kind = g.maze = rp(MAZES), look = rp(MAZE_LOOKS[ci]) || T.maze;
+    const all = []; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isMazeCell(g, c, r)) all.push([c, r]);
+    const start = rp(all), seen = new Set([cellIdx(...start)]), grow = [[...start, 0, 0]], ring = (c, r) => Math.max(Math.abs(c - 6), Math.abs(r - 6));
+    while (grow.length) {
+      const i = R() < kind.newest ? grow.length - 1 : Math.floor(R() * grow.length), [c, r, pc, pr] = grow[i];
+      const nb = DIRS.map(([dc, dr]) => [c + dc, r + dr, dc, dr]).filter(([c2, r2]) => isMazeCell(g, c2, r2) && !seen.has(cellIdx(c2, r2)));
+      if (!nb.length) { grow.splice(i, 1); continue; }
+      const like = nb.filter(([c2, r2, dc, dr]) => (kind.by === 'ring' ? ring(c2, r2) === ring(c, r) : dc === pc && dr === pr));
+      const next = like.length && R() < kind.keep ? rp(like) : rp(nb);
+      g.open.add(edgeKey(c, r, next[0], next[1])); seen.add(cellIdx(next[0], next[1])); grow.push(next);
     }
-    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isMazeCell(g, c, r)) for (const [dc, dr] of [[1, 0], [0, 1]]) if (isMazeCell(g, c + dc, r + dr) && R() < 0.11) g.open.add(edgeKey(c, r, c + dc, r + dr));
+    const loops = rr(...kind.loops);
+    for (const [c, r] of all) for (const [dc, dr] of [[1, 0], [0, 1]]) if (isMazeCell(g, c + dc, r + dr) && R() < loops) g.open.add(edgeKey(c, r, c + dc, r + dr));
+    g.courts = [];                                                   // open yards of 2 x 2 up to 3 x 3 cells
+    for (let want = kind.courts ? kind.courts[0] + Math.floor(R() * (kind.courts[1] - kind.courts[0] + 1)) : R() < 0.5 ? 1 : 0, i = 0; g.courts.length < want && i < 60; i++) {
+      const w = R() < 0.4 ? 3 : 2, h = R() < 0.4 ? 3 : 2, c = Math.floor(R() * (N - w + 1)), r = Math.floor(R() * (N - h));
+      let ok = true;
+      for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) if (!isMazeCell(g, x, y)) ok = false;
+      if (!ok || g.courts.some((q) => c < q.c + q.w + 1 && q.c < c + w + 1 && r < q.r + q.h + 1 && q.r < r + h + 1)) continue;
+      for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) { if (x + 1 < c + w) g.open.add(edgeKey(x, y, x + 1, y)); if (y + 1 < r + h) g.open.add(edgeKey(x, y, x, y + 1)); }
+      g.courts.push({ c, r, w, h });
+    }
     g.open.add(edgeKey(5, N - 1, 6, N - 1)); g.open.add(edgeKey(6, N - 1, 7, N - 1)); g.open.add(edgeKey(6, N - 1, 6, N - 2));
 
     into('maze');
+    for (const [x0, x1] of g.southWall) wall(x0, x1, B, MH, Z1 - 0.35, Z1, look);
     const closed = (c1, r1, c2, r2) => isMazeCell(g, c1, r1) && isMazeCell(g, c2, r2) && !g.open.has(edgeKey(c1, r1, c2, r2));
-    const WTK = 0.36, MZ = T.maze;
+    const WTK = 0.36, MZ = look;
     const mazeWall = (x0, x1, z0, z1) => {
       const along = x1 - x0 > z1 - z0, L = along ? x1 - x0 : z1 - z0;
       const k = shade(MZ[0], rr(-0.07, 0.07));
@@ -743,10 +817,18 @@
     const special = [GATE_CELL, [5, N - 1], [7, N - 1], g.doorCell];
     const isSpecial = (c, r) => special.some((s) => s[0] === c && s[1] === r);
     g.runes = [];
-    const far = shuffle(cells.filter(([c, r]) => fromGate[cellIdx(c, r)] >= 7 && !isSpecial(c, r)));
+    const near = 5 + Math.floor(R() * 4), far = shuffle(cells.filter(([c, r]) => fromGate[cellIdx(c, r)] >= near && !isSpecial(c, r)));
+    let trio = null;                                                 // three random places, at least some walk apart
+    for (let i = 0; i < 40 && !trio; i++) {
+      const p = [0, 1, 2].map(() => far[Math.floor(R() * far.length)]), apart = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) >= 4;
+      if (!apart(p[0], p[1]) || !apart(p[0], p[2]) || !apart(p[1], p[2])) continue;
+      const d0 = bfs(g, ...p[0]), d1 = bfs(g, ...p[1]);
+      if (Math.min(d0[cellIdx(...p[1])], d0[cellIdx(...p[2])], d1[cellIdx(...p[2])]) >= 7) trio = p;
+    }
     for (let k = 0; k < 3; k++) {
       let best = null, bs = -1;
       for (const [c, r] of far.slice(0, 60)) { if (isSpecial(c, r)) continue; const s = Math.min(9, ...g.runes.map((q) => Math.abs(q.c - c) + Math.abs(q.r - r))) + Math.min(6, fromGate[cellIdx(c, r)] / 4) + (exits(c, r).length > 1 ? 0.6 : 0); if (s > bs) { bs = s; best = [c, r]; } }
+      if (trio) best = trio[k];
       const [c, r] = best, [x, z] = cellCenter(c, r);
       special.push(best); g.runes.push({ c, r, x, z, k });
     }
@@ -756,6 +838,26 @@
       const [ex] = exits(c, r), [x, z] = cellCenter(c, r);
       special.push([c, r]); g.chests.push({ x: r2(x - ex[0] * 1.5), z: r2(z - ex[1] * 1.5), yaw: yawTo(ex[0], ex[1]) });
     }
+    for (const [c, r] of shuffle(cells.slice())) {                   // too few dead ends: a chest against some other wall
+      if (g.chests.length >= 5) break;
+      const shut = DIRS.filter(([dc, dr]) => !isMazeCell(g, c + dc, r + dr) || !g.open.has(edgeKey(c, r, c + dc, r + dr)));
+      if (isSpecial(c, r) || !shut.length || r === N - 1) continue;
+      const [ex] = shut, [x, z] = cellCenter(c, r);
+      special.push([c, r]); g.chests.push({ x: r2(x + ex[0] * 1.75), z: r2(z + ex[1] * 1.75), yaw: yawTo(-ex[0], -ex[1]) });
+    }
+    for (const q of g.courts) {                                      // something to look at in the open yards, on the corners between cells
+      for (let y = 1; y < q.h; y++) for (let x = 1; x < q.w; x++) {
+        const px = X0 + (q.c + x) * CS, pz = Z0 + (q.r + y) * CS, deco = Math.floor(R() * 4);
+        it('cylinder', [px, B + 0.12, pz], [2.3, 0.24, 2.3], TRIM); it('cylinder', [px, B + 0.4, pz], [1.7, 0.4, 1.7], DARK);
+        if (deco === 0) { it('box', [px, B + 2.1, pz], [0.8, 3.2, 0.8], TRIM); it('pyramid', [px, B + 4.3, pz], [0.95, 1.2, 0.95], TRIM); it('sphere', [px, B + 5, pz], 0.4, [T.window], { glow: true }); lamp(px, B + 4.6, pz, 12, 9, T.window); }
+        else if (deco === 1) { it('taper', [px, B + 1.4, pz], [0.9, 1.7, 0.7], TRIM); it('sphere', [px, B + 2.6, pz], [1, 1.1, 0.8], TRIM); it('sphere', [px, B + 3.4, pz], 0.62, TRIM); it('box', [px + 0.5, B + 2.7, pz], [0.16, 2.9, 0.16], TRIM); it('pyramid', [px + 0.5, B + 4.4, pz], [0.3, 0.6, 0.3], TRIM); }
+        else if (deco === 2) { it('cylinder', [px, B + 0.9, pz], [1.1, 0.9, 1.1], DARK); list.push({ shape: 'fire', p: [px, B + 1.4, pz], size: 1.6, color: T.flame, light: true }); }
+        else { it('cylinder', [px, B + 0.62, pz], [1.5, 0.1, 1.5], [T.moat.color, T.moat.tex === 'sand' ? 'sand' : T.moat.tex], { glow: !!T.moat.glow }); it('cylinder', [px, B + 1.3, pz], [0.34, 1.6, 0.34], TRIM); it('cylinder', [px, B + 2.1, pz], [1, 0.16, 1], TRIM); it('sphere', [px, B + 2.5, pz], 0.5, [T.window], { glow: true }); }
+        box(px - 0.72, px + 0.72, B, B + 6, pz - 0.72, pz + 0.72, '#fff', { solid: true, hide: true });
+      }
+    }
+    // who is here this time, and what is special about them
+    { const Q = rng(seed * 7 + 13), mix = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Q() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }, who = mix([0, 1, 2]).concat(mix([3, 4])), tr = mix(TRAITS.map((_, i) => i)); g.champs = who.map((w, i) => ({ who: w, trait: tr[i] })); }
     // torches and clutter
     let torches = 0;
     for (const [c, r] of shuffle(cells.slice())) {
@@ -872,15 +974,17 @@
   let builtId = 0;                                                  // cfg.id of the world that is standing
   const STAGES = ['field', 'ram', 'maze', 'throne', 'dragon'];
   function freshProgress(c) {
-    return { id: c.id, st: 0, camps: [{ s: 0, res: 0, hold: 0 }, { s: 0, res: 0, hold: 0 }], ram: RAM_START, w: 0, hold: 0, bridge: 0, gate: 4, seals: [0, 0, 0], kw: 0, ka: 0, door: 0, chests: 0, king: 0, rev: 0, roof: 1, drag: 0, hint: 0, slain: 0 };
+    return { id: c.id, st: 0, camps: [{ s: 0, res: 0, hold: 0 }, { s: 0, res: 0, hold: 0 }], n: Math.max(1, game.players.length), ram: RAM_START, w: 0, hold: 0, ch: [0, 0], bridge: 0, gate: 4, seals: [0, 0, 0], kw: 0, ka: 0, door: 0, chests: 0, king: 0, rev: 0, roof: 1, drag: 0, hint: 0, slain: 0 };
   }
   const playing = () => cfg.phase === 'play' && builtId === cfg.id && !!D;
   const isParticipant = (id) => game.players.some((p) => p.id === id);
   const nameOf = (id) => (game.players.find((p) => p.id === id) || {}).name || 'Someone';
   const plState = (id) => game.state['pl:' + id] || null;
   const nPlayers = () => Math.max(1, game.players.length);
-  const quotaW = () => Math.round((15 + 3 * cfg.castle) * (1 + 0.35 * ((cfg.n || 1) - 1)));
-  const quotaA = () => 4 + Math.floor(cfg.castle / 2);
+  // Difficulty follows the number of players who are in the game right now (D.n: the count the living enemies were made for).
+  const crowd = (n) => ({ swarm: n === 1 ? 0.76 : 0.85 + 0.45 * (n - 1), hp: n === 1 ? 0.9 : 1 + 0.18 * (n - 1), boss: n === 1 ? 0.88 : 1 + 0.8 * (n - 1), dmg: n === 1 ? 0.9 : Math.min(1.4, 0.98 + 0.06 * (n - 1)) });
+  const quotaW = () => Math.round((14 + 3 * cfg.castle) * (1 + 0.42 * (nPlayers() - 1)));
+  const quotaA = () => 4 + Math.floor(cfg.castle / 2) + Math.min(3, Math.floor(nPlayers() / 2));
 
   // --- timed tasks, driven by tick (never by setTimeout, which background tabs throttle)
   let tasks = [];
@@ -942,6 +1046,19 @@
     for (const z of [-2, 2]) for (const s of [-1, 1]) a.push(part('box', [s * 0.3, 2.95, z], [0.07, 1.7, 0.07], '#565a62', 'metal', { metal: true, rot: [0, 0, s * 0.2] }));
     return a;
   }
+  // Chain of the drawbridge: links along a sagging curve from the gatehouse to a winch on our bank.
+  function chainParts(a, b, n = 20) {
+    const at = (k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k) - Math.sin(Math.PI * k) * 1.5, lerp(a[2], b[2], k)], out = [];
+    for (let i = 0; i < n; i++) {
+      const p = at((i + 0.5) / n), q = at(i / n), r = at((i + 1) / n), t = [r[0] - q[0], r[1] - q[1], r[2] - q[2]], l = hyp(...t);
+      out.push(part('ring', p, [0.36, 1.9, l * 1.32], i % 2 ? '#8d939e' : '#6d727c', 'metal', { metal: true, rot: [Math.atan2(-t[1], t[2]), Math.asin(clamp(t[0] / l, -1, 1)), i % 2 ? Math.PI / 2 : 0] }));
+    }
+    return out;
+  }
+  const lockParts = () => [
+    part('ring', [0, 0, 0], [1.1, 2.4, 1.1], '#ff9a3d', undefined, { glow: true, rot: [Math.PI / 2, 0, 0] }), part('box', [0, -0.62, 0], [0.62, 0.56, 0.3], '#5b606b', 'metal', { metal: true }), part('box', [0, -0.62, 0.02], [0.2, 0.26, 0.34], '#ffb35a', undefined, { glow: true }),
+  ];
+  const markParts = () => [part('cone', [0, 0, 0], [0.8, 1.1, 0.8], '#ffd36b', undefined, { glow: true, rot: [Math.PI, 0, 0] }), part('cylinder', [0, 0.95, 0], [0.3, 0.9, 0.3], '#ffd36b', undefined, { glow: true })];
   function tdoorParts(T) {
     const a = [], dark = shade(T.trim[0], -0.45);
     a.push(part('box', [0, 2.7, 0], [5, 5.4, 0.36], dark, 'metal', { metal: true }));
@@ -986,6 +1103,12 @@
     W.build('gatecol', [{ shape: 'box', p: [0, B + 2.6, WS1 - 1.5], size: [5.4, 5.2, 0.8], solid: true, hide: true }]);
     G.boxes.push(Object.assign([-2.7, B, WS1 - 1.9, 2.7, B + 5.2, WS1 - 1.1], { tag: 'gate' }));
     dyn('bridge', { shape: 'parts', parts: bridgeParts(), p: [0, B - 0.09, WS1 + 0.1], rot: bridgeRot(0), size: 1 });
+    G.winch.forEach(([x, z], k) => {
+      const s = Math.sign(x);
+      dyn('chain' + k, { shape: 'parts', parts: chainParts([s * 3.1, 8.4, WS1 + 0.5 - z], [x, 2.1, -0.4]), p: [0, B, z], size: 1 });
+      dyn('lock' + k, { shape: 'parts', parts: lockParts(), p: [x, B + 2.5, z - 0.62], size: 1, label: '⛓️ Smash the chain!' });
+      dyn('mark' + k, { shape: 'parts', parts: markParts(), p: [x, B + 5, z], size: 1, bob: true, spin: 1.2 });
+    });
     dyn('ram', { shape: 'parts', parts: ramParts(), p: [0, B, D.ram], size: 1, smooth: true });
     dyn('tdoor', { shape: 'parts', parts: tdoorParts(T), p: [dx, B, dz], r: yaw, size: 1, smooth: true });
     const wide = G.doorDir[0] ? [1.2, 5.4, 5] : [5, 5.4, 1.2];
@@ -1022,7 +1145,9 @@
       }
     });
     if ((D.ram !== p.ram || first) && D.st < 2) moveRam(D.ram);
+    (D.ch || []).forEach((v, k) => { if (v >= 1 && !(p.ch && p.ch[k] >= 1)) cutChain(k, live); });
     if (D.bridge && !p.bridge) lowerBridge(live);
+    if (D.n !== p.n && live && !first) say(`⚔️ ${D.n} ${D.n === 1 ? 'knight' : 'knights'} in the fight: the enemy gets ${D.n > p.n ? 'stronger' : 'weaker'}`, 3);
     if (D.gate < p.gate && live) {
       const at = [0, B + 2, WS1 + 0.2];
       fx('splinter', { p: at, count: 4, scale: 1.5, dir: [0, 0.3, 1] }); fx('dust', { p: at, count: 2, scale: 1.6 }); fx('shake', { p: at, amount: 0.5 }); fx('rubble', { p: [0, B + 5.2, WS1], count: 0.5 }); snd('wood', at, 1.6, 0.7); snd('boom', at, 1);
@@ -1053,7 +1178,19 @@
     step();
   }
   function moveRam(z) { W.update('ram', { p: [0, z < BANK + 2 ? B + 0.05 : B, z] }); }
+  function cutChain(k, live) {
+    const [x, z] = G.winch[k];
+    drop('chain' + k); drop('lock' + k); drop('mark' + k);
+    if (!live) return;
+    const p = [x, B + 2, z];
+    fx('splinter', { p, count: 4, scale: 1.8, color: '#9aa0aa' }); fx('spark', { p, count: 5, scale: 1.8 }); fx('shake', { p, amount: 0.4 }); fx('ring', { p: [x, B + 0.2, z], r: 5, dur: 0.5, color: '#ffd36b' });
+    for (let i = 1; i < 5; i++) later(i * 0.07, () => fx('spark', { p: [lerp(x, Math.sign(x) * 3.1, i / 5), B + 2 + i * 1.1, lerp(z, WS1 + 0.5, i / 5)], count: 1.6 }));
+    snd('crash', p, 1.4, 1.3); snd('parry', p, 1.3, 0.6);
+    const cut = D.ch.filter((v) => v >= 1).length;
+    shout(cut < 2 ? 'CHAIN SMASHED 1 / 2' : 'BOTH CHAINS SMASHED', '#ffd36b', 2.4); sub(cut < 2 ? 'The other one is on the opposite side of the road.' : D.ram > RAM_STOP + 0.05 ? 'Now push the ram to the moat: the drawbridge will fall.' : '', 4);
+  }
   function lowerBridge(live) {
+    for (const k of [0, 1]) for (const id of ['chain', 'lock', 'mark']) if (dynIds.includes(id + k)) drop(id + k);
     W.build('bridgecol', [{ shape: 'box', p: [0, B - 0.12, WS1 + 4.1], size: [5.2, 0.32, 8.9], solid: true, hide: true }]);
     if (!live) { W.update('bridge', { rot: bridgeRot(1) }); return; }
     snd('horn', [0, B + 4, WS1], 1); snd('door', [0, B + 3, WS1 + 3], 1.5, 1.3);
@@ -1103,16 +1240,22 @@
   for (let i = 0; i < SLOTS; i++) enemies.push({ i, kind: null, gen: 0, x: 0, y: B, z: 0, hp: 0, max: 1, pose: 0, yaw: 0, tag: 0, shown: null, flash: 0 });
   const alive = (e) => e.kind && e.hp > 0;
   const isBoss = (e) => e.kind === 'C' || e.kind === 'B' || e.kind === 'D';
-  const champInfo = (e) => CHAMPS[cfg.castle][clamp(e.tag - 11, 0, 4)];   // tags 11..13 rune champions, 14..15 captains
-  function bossName(e) { return e.kind === 'B' ? CASTLES[cfg.castle].king : e.kind === 'D' ? 'Cindermaw, the king\'s dragon' : champInfo(e)[0]; }
+  // tags 11..13 rune champions, 14..15 captains. Who stands where, and with which trait, comes from the seed.
+  const PLAIN = {};
+  const deal = (tag) => (G && G.champs && G.champs[clamp(tag - 11, 0, 4)]) || { who: clamp(tag - 11, 0, 4), trait: -1 };
+  const champInfo = (e) => CHAMPS[cfg.castle][deal(e.tag).who];
+  const traitOf = (e) => (e.kind === 'C' && e.tag >= 11 && TRAITS[deal(e.tag).trait]) || PLAIN;
+  const champName = (tag) => { const d = deal(tag), t = TRAITS[d.trait]; return CHAMPS[cfg.castle][d.who][0] + (t ? ` ${t.icon} ${t.name}` : ''); };
+  const typeOf = (e) => { const T = TYPES[e.kind], t = traitOf(e); return t === PLAIN ? T : Object.assign({}, T, { sp: T.sp * (t.sp || 1), rg: T.rg + (t.rg || 0), dmg: T.dmg * (t.dmg || 1), wu: T.wu * (t.wu || 1) }); };
+  function bossName(e) { return e.kind === 'B' ? CASTLES[cfg.castle].king : e.kind === 'D' ? 'Cindermaw, the king\'s dragon' : champName(e.tag); }
 
   function drawEnemy(e) {
     const s = e.shown;
     if (!e.kind) { if (s) { ops.push({ op: 'remove', id: 'e' + e.i }); e.shown = null; } return; }
     const dead = e.hp <= 0, pose = dead && !e.floating ? PI_.dead : e.pose, T = TYPES[e.kind];
     if (!s || s.gen !== e.gen || s.kind !== e.kind) {
-      const look = gearOf(e.kind, cfg.castle, e.tag >= 11 ? e.tag : (e.gen + e.i) % 3);
-      ops.push({ op: 'remove', id: 'e' + e.i }, { op: 'add', id: 'e' + e.i, props: { shape: 'humanoid', p: [e.x, e.y, e.z], r: e.yaw, size: T.sz, color: look.color, gear: look.gear, smooth: true, pose: POSE[pose] } });
+      const look = gearOf(e.kind, cfg.castle, e.tag >= 11 ? 11 + deal(e.tag).who : (e.gen + e.i) % 3), t = traitOf(e);
+      ops.push({ op: 'remove', id: 'e' + e.i }, { op: 'add', id: 'e' + e.i, props: { shape: 'humanoid', p: [e.x, e.y, e.z], r: e.yaw, size: T.sz * (t.sz || 1), color: look.color, gear: look.gear, smooth: true, pose: POSE[pose] } });
       e.shown = { gen: e.gen, kind: e.kind, x: e.x, y: e.y, z: e.z, yaw: e.yaw, pose, hp: e.hp, flash: 0 };
       return;
     }
@@ -1155,7 +1298,7 @@
       if (isBoss(e)) a.push(Math.round(e.max));
       l.push(a);
     }
-    game.send({ k: 'en', id: cfg.id, e: l, q: [Math.round(D.ram * 50), Math.round(D.camps[0].hold * 100), Math.round(D.camps[1].hold * 100), Math.round(D.hold * 100)] });
+    game.send({ k: 'en', id: cfg.id, e: l, q: [Math.round(D.ram * 50), Math.round(D.camps[0].hold * 100), Math.round(D.camps[1].hold * 100), Math.round(D.ch[0] * 100), Math.round(D.ch[1] * 100)] });
   }
   function onSnapshot(m) {
     if (game.isHost || !playing() || m.id !== cfg.id || !Array.isArray(m.e)) return;
@@ -1168,7 +1311,7 @@
       e.x = a[2] / 50; e.z = a[3] / 50; e.y = B + a[4] / 20; e.hp = a[5]; e.pose = a[6]; e.yaw = a[7] / 50; e.tag = a[8] || 0; e.max = a[9] || 1;
     }
     for (const e of enemies) if (!seen.has(e.i)) e.kind = null;
-    if (Array.isArray(m.q)) { const z = m.q[0] / 50; if (Math.abs(z - D.ram) > 0.005) { D.ram = z; moveRam(z); if (shown) shown.ram = z; } D.camps[0].hold = m.q[1] / 100; D.camps[1].hold = m.q[2] / 100; D.hold = m.q[3] / 100; }
+    if (Array.isArray(m.q)) { const z = m.q[0] / 50; if (Math.abs(z - D.ram) > 0.005) { D.ram = z; moveRam(z); if (shown) shown.ram = z; } D.camps[0].hold = m.q[1] / 100; D.camps[1].hold = m.q[2] / 100; D.ch = D.ch.map((v, k) => (v >= 1 ? v : Math.min(0.99, (m.q[3 + k] || 0) / 100))); }
     for (const e of enemies) drawEnemy(e);
   }
 
@@ -1177,17 +1320,23 @@
   // ===========================================================================
   const diff = () => DIFFS[cfg.diff] || DIFFS[1];
   const levelHp = () => (1 + 0.46 * cfg.castle) * Math.pow(1.55, cfg.loop || 0) * diff().hp;
-  const levelDmg = () => (0.86 + 0.28 * cfg.castle) * Math.pow(1.25, cfg.loop || 0) * diff().dmg;
-  const swarm = () => 0.82 + 0.38 * (nPlayers() - 1);                   // more enemies at once with more players
+  const levelDmg = () => (0.86 + 0.28 * cfg.castle) * Math.pow(1.25, cfg.loop || 0) * diff().dmg * crowd(nPlayers()).dmg;
+  const swarm = () => crowd(nPlayers()).swarm;                      // more enemies at once with more players
+  function rescale() {                                              // somebody joined or left: the living enemies follow
+    const n = nPlayers(); if (!D || D.n === n) return;
+    const a = crowd(D.n || 1), b = crowd(n);
+    for (const e of enemies) if (alive(e) && e.kind !== 'Y') { const k = isBoss(e) ? b.boss / a.boss : b.hp / a.hp; e.hp = Math.max(1, e.hp * k); e.max *= k; }
+    D.n = n; commit();
+  }
   function spawn(kind, x, z, zone, o = {}) {
     let e = null;
     if (o.slot != null) e = enemies[o.slot];
     else for (let i = 0; i < SLOTS - 2; i++) if (!enemies[i].kind) { e = enemies[i]; break; }
     if (!e) return null;
     const T = TYPES[kind];
-    const hp = T.hp * levelHp() * (isBoss({ kind }) ? 1 + 0.72 * (nPlayers() - 1) : 1 + 0.1 * (nPlayers() - 1)) * (o.hp || 1);
+    const hp = T.hp * levelHp() * (isBoss({ kind }) ? crowd(nPlayers()).boss : crowd(nPlayers()).hp) * (o.hp || 1) * (kind === 'C' && o.tag >= 11 ? (traitOf({ kind, tag: o.tag }).hp || 1) : 1);
     Object.assign(e, { kind, gen: (e.gen + 1) & 63, x, z, y: o.y != null ? o.y : floorAt(x, z), hp, max: hp, pose: 0, yaw: o.yaw != null ? o.yaw : rnd(0, TAU), tag: o.tag || 0, zone, home: [x, z], px: x, pz: z,
-      st: '', t: 0, cd: rnd(0.4, 1.6), tgt: null, po: 0, seq: 0, busy: 0, mo: null, hunt: !!o.hunt, ag: o.ag || T.ag, homeDist: null, dieAt: 0, floating: false, flags: {}, moves: o.moves || null, last: null, inv: !!o.inv, strafe: Math.random() < 0.5 ? 1 : -1, by: null });
+      st: '', t: 0, cd: rnd(0.4, 1.6), tgt: null, po: 0, seq: 0, busy: 0, mo: null, hunt: !!o.hunt, ag: o.ag || T.ag, homeDist: null, dieAt: 0, floating: false, flags: {}, moves: o.moves || null, last: null, inv: !!o.inv, strafe: Math.random() < 0.5 ? 1 : -1, by: null, burn: null, slowT: 0, frost: 0 });
     if (o.puff) cast(['fx', 'smoke', { p: [r2(x), r2(e.y + 1), r2(z)], count: 0.8 }]);
     return e;
   }
@@ -1254,10 +1403,11 @@
   // Host: how enemies think. Runs 20 times a second.
   // ===========================================================================
   function face(e, t, k) { const y = yawTo(t.x - e.x, t.z - e.z); e.yaw = k == null ? y : e.yaw + angDiff(y, e.yaw) * k; }
+  const slowOf = (e) => (e.slowT > now ? e.slowK : 1);
   function walk(e, gx, gz, speed, dt, stop) {
     const dx = gx - e.x, dz = gz - e.z, d = hyp(dx, dz);
     if (d <= stop) return true;
-    const s = Math.min(d - stop, speed * dt);
+    const s = Math.min(d - stop, speed * dt * slowOf(e));
     e.x += dx / d * s; e.z += dz / d * s; e.yaw += angDiff(yawTo(dx, dz), e.yaw) * Math.min(1, dt * 12);
     return false;
   }
@@ -1276,10 +1426,11 @@
       if (!e.kind) continue;
       e.px = e.x; e.pz = e.z;
       if (e.hp <= 0) { if (now > e.dieAt) e.kind = null; continue; }
+      if (e.burn) burnTick(e); if (!alive(e)) continue;
       if (e.st === 'stun') { e.t -= dt; e.pose = PI_.stagger; if (e.t <= 0) { e.st = ''; e.pose = 0; e.cd = Math.min(e.cd, 0.5); } else continue; }
       if (e.st === 'flinch') { e.t -= dt; e.pose = PI_.hurt; if (e.t <= 0) { e.st = ''; e.pose = 0; } else continue; }
       e.po = Math.max(0, e.po - dt * 7);
-      e.cd -= dt;
+      e.cd -= dt * slowOf(e);
       if (TYPES[e.kind].atk === 'boss') bossThink(e, dt); else soldierThink(e, dt);
     }
     // keep the swarm from stacking into one blob
@@ -1374,7 +1525,7 @@
     if (see && d <= reach && e.cd <= 0 && (busy < room || T.heavy)) {
       e.st = 'wind'; e.t = T.wu * rnd(0.92, 1.12); e.pose = PI_.windup; face(e, t);
       aggressors.set(t.id, busy + 1);
-      if (T.atk === 'slam') { const f = fwd(e.yaw), x = e.x + f[0] * 2.4, z = e.z + f[1] * 2.4; hazard('c', x, z, 3.1, e.t, Math.round(T.dmg * L), 0, 'slam', { i: e.i }); }
+      if (T.atk === 'slam') { const f = fwd(e.yaw), x = e.x + f[0] * 2.4, z = e.z + f[1] * 2.4; hazard('c', x, z, 3.1, e.t, Math.round(T.dmg * L), cfg.castle === 4 ? 1 : 0, 'slam', { i: e.i }); }
       return;
     }
     if (d <= Math.max(1.5, reach * 0.8) || (e.cd > 0.25 && d < 3.6) || (busy >= room && d < 4.4 && !T.heavy)) {   // wait for an opening, circling the player
@@ -1446,22 +1597,48 @@
     if (e.pose === PI_.stagger || e.st === 'stun') d *= 2;
     if (e.kind === 'B' && e.pose === PI_.kneel) d *= 1.5;
     if (isShielded(e, sx, sz)) d *= heavy ? 0.7 : 0.15;
-    return d;
+    return d * (traitOf(e).armor || 1);
   }
-  function hurtEnemy(e, dmg, by, heavy, far) {
+  // Runes on the sword: fire burns on, frost slows and then freezes, storm jumps to others (blood works on the attacker's side).
+  const EL_COLOR = Object.fromEntries(RUNES.map((r) => [r.id, r.color]));
+  function harm(e, dmg, by) { if (!alive(e) || e.inv) return; e.hp -= dmg; e.by = by; if (e.hp <= 0) killEnemy(e, by); }
+  function burnTick(e) {
+    const b = e.burn;
+    if (now > b.until || e.kind === 'Y') { e.burn = null; return; }
+    if (now < b.next) return;
+    b.next = now + 0.5; const d = Math.max(1, b.dps * 0.5); cast(['el', e.i, 'f', Math.round(d), b.by, -1]); harm(e, d, b.by);
+  }
+  function imbue(e, el, lv, d, by, heavy) {
+    if (el === 'f') { if (!alive(e)) return; const old = e.burn && e.burn.until > now ? e.burn.dps : 0; e.burn = { until: now + 3.1, next: (e.burn && e.burn.next) || now + 0.45, dps: Math.max(old, d * (0.12 + 0.05 * lv)), by }; }
+    else if (el === 'i') {
+      if (!alive(e)) return;
+      e.slowT = now + 2.6; e.slowK = isBoss(e) ? 0.8 : Math.max(0.3, 0.62 - 0.05 * lv); e.frost = (e.frost || 0) + (heavy ? 2 : 1);
+      if (e.frost < Math.max(3, 7 - lv)) return;
+      e.frost = 0; const b = d * (0.5 + 0.12 * lv);
+      if (isBoss(e)) e.po += 30 + 6 * lv; else stun(e, 1.3 + 0.18 * lv);
+      cast(['el', e.i, 'i', Math.round(b), by, -1]); harm(e, b, by);
+    } else if (el === 't' && (heavy || Math.random() < 0.34 + 0.08 * lv)) {
+      const near = enemies.filter((q) => q !== e && alive(q) && !q.inv && q.kind !== 'Y' && hyp(q.x - e.x, q.z - e.z) < 6.5 && !blocked(e.x, e.y + 1.4, e.z, q.x, q.y + 1.4, q.z)).sort((a, b) => hyp(a.x - e.x, a.z - e.z) - hyp(b.x - e.x, b.z - e.z)).slice(0, 1 + Math.ceil(lv / 2));
+      const b = d * (0.34 + 0.09 * lv);
+      if (!near.length && alive(e)) near.push(e);                    // nobody else there: it strikes the same one again
+      for (const q of near) { cast(['el', q.i, 't', Math.round(b), by, q === e ? -1 : e.i]); harm(q, b, by); }
+    }
+  }
+  function hurtEnemy(e, dmg, by, heavy, far, el, lv) {
     if (!alive(e) || !(dmg > 0) || e.inv) return;
     const src = players[by];
     if (!src || (!far && hyp(src.p[0] - e.x, src.p[2] - e.z) > 9)) return;
     const [sx, , sz] = src.p, shielded = isShielded(e, sx, sz), T = TYPES[e.kind];
     const d = hitValue(e, Math.min(dmg, 900), heavy, sx, sz);
-    e.hp -= d; e.by = by;
+    e.hp -= d; e.by = by; e.hurtT = now;
+    if (el && EL_COLOR[el] && !shielded && e.kind !== 'Y' && e.hp > 0) { imbue(e, el, clamp(Math.round(+lv || 1), 1, 20), d, by, heavy); if (!alive(e)) return; }
     if (e.kind !== 'Y' && !e.hunt && e.zone !== 'wall') { e.ag = Math.max(e.ag, 60); }
     if (e.hp <= 0) { killEnemy(e, by); return; }
     if (shielded) { if (heavy) stun(e, 1.5); return; }
     if (e.kind === 'B' && e.flags.eating) { e.flags.eatHurt = (e.flags.eatHurt || 0) + d; }
     if (T.heavy) {
       e.po += heavy ? 34 : 9;
-      const lim = { K: 60, O: 95, X: 40, C: 120, B: 190, D: 260 }[e.kind] || 80;
+      const lim = ({ K: 60, O: 95, X: 40, C: 120, B: 190, D: 260 }[e.kind] || 80) * (traitOf(e).posture || 1);
       if (e.po >= lim && e.st !== 'stun') { stun(e, e.kind === 'D' ? 3 : 2.3); cast(['fx', 'shock', { p: [r2(e.x), r2(e.y + T.sz * 0.7), r2(e.z)], count: 2 }]); cast(['snd', 'parry', [r2(e.x), r2(e.y + 1), r2(e.z)], 1.2, 0.8]); }
     } else {
       if (e.zone !== 'wall') { const l = hyp(e.x - sx, e.z - sz) || 1, k = heavy ? 1.3 : 0.4; e.x += (e.x - sx) / l * k; e.z += (e.z - sz) / l * k; }
@@ -1698,7 +1875,8 @@
   }
 
   function bossThink(e, dt) {
-    const T = TYPES[e.kind], L = levelDmg();
+    const T = typeOf(e), tr = traitOf(e), L = levelDmg();
+    if (tr.regen && e.hp < e.max && now - (e.hurtT || 0) > 3.5) { e.hp = Math.min(e.max, e.hp + e.max * tr.regen * dt); if (Math.random() < dt * 1.5) cast(['fx', 'heal', { p: [r2(e.x), r2(e.y + 1.2), r2(e.z)], count: 0.5 }]); }
     if (e.flags.pass) { flyPass(e); return; }
     if (e.mo) motion(e, dt);
     if (!alive(e) || e.st === 'stun') return;
@@ -1729,7 +1907,7 @@
       for (const [k, at] of [[1, 0.7], [2, 0.42], [3, 0.18]]) if (e.hp < e.max * at && (e.flags.adds || 0) < k) { e.flags.adds = k; e.pose = PI_.roar; e.busy = now + 1.2; cast(['say', 'Hellhounds pour in!', 2]); for (let i = 0; i < Math.round(3 * swarm()); i++) summonOne('H'); return; }
     }
     if (e.cd <= 0) {
-      const list = (e.kind === 'D' ? DRAGON_MOVES : e.kind === 'B' ? KING_MOVES[cfg.castle] : champInfo(e)[1]).filter((m) => m !== e.last || Math.random() < 0.25);
+      const list = (e.kind === 'D' ? DRAGON_MOVES : e.kind === 'B' ? KING_MOVES[cfg.castle] : champInfo(e)[1].concat(tr.moves || [])).filter((m) => m !== e.last || Math.random() < 0.25);
       const close = d < T.rg * 1.15;
       let m = pick(list.length ? list : ['combo']);
       if (m === 'combo' && d > T.rg + 5) m = pick(list.filter((q) => q !== 'combo').concat('combo'));
@@ -1738,7 +1916,7 @@
       if (!losTo(e, t) && e.zone === 'maze') { chase(e, t, T.sp, dt, 1); e.pose = 1; return; }
       face(e, t); e.last = m;
       const rest = MOVES[m](e, T, L);
-      e.cd = Math.max(0, e.busy - now) + (rest || 0.6) * (rage(e) ? 0.55 : 1) * rnd(0.7, 1.1);
+      e.cd = Math.max(0, e.busy - now) + (rest || 0.6) * (rage(e) || (tr.frenzy && e.hp < e.max * 0.55) ? 0.55 : 1) * (tr.cd || 1) * rnd(0.7, 1.1);
       return;
     }
     const keep = T.rg * 0.75;
@@ -1794,7 +1972,7 @@
     D.camps.forEach((c, i) => {
       c.res = Math.round((9 + cfg.castle * 1.6) * swarm());
       const g = G.camps[i];
-      spawn('C', g.x + 1.6, g.z + 1.6, 'field', { tag: 14 + i, hp: 0.75, yaw: Math.PI });
+      { const a = rnd(0, TAU), q = pick([1.9, 4.6]), x = g.x + Math.sin(a) * q, z = g.z + Math.cos(a) * q; spawn('C', x, z, 'field', { tag: 14 + i, hp: 0.75, yaw: Math.PI }); guards(14 + i, x, z, 'field', i + 2); }   // somewhere in the camp
       for (let k = 0; k < 4; k++) campGuard(i, true);
       spawn('A', g.tower[0], g.tower[1], 'wall', { y: B + 5.25, tag: 2 + i });
     });
@@ -1802,6 +1980,10 @@
     for (let k = 0; k < n; k++) spawn(k % 4 === 3 ? 'H' : cfg.castle === 3 ? 'N' : k % 2 ? 'F' : 'S', rnd(-9, 9), rnd(16, 30), 'field', { yaw: Math.PI });
     for (let k = 0; k < Math.min(G.archers.length, 4 + Math.ceil(cfg.castle / 2)); k++) { const s = G.archers[k]; spawn('A', s[0], s[1], 'wall', { y: WH, yaw: s[2] + Math.PI }); }
     dir = {};
+  }
+  function guards(tag, x, z, zone, t) {                             // a warlord does not stand alone
+    const n = traitOf({ kind: 'C', tag }).guards || 0;
+    for (let k = 0; k < n; k++) { const a = k / n * TAU, e = spawn(mixKind((MIX[cfg.castle][zone] || 'F').replace(/[OXA]/g, 'F')), x + Math.sin(a) * 1.4, z + Math.cos(a) * 1.4, zone, { tag: t || 0 }); if (e) { e.px = x; e.pz = z; } }
   }
   function campGuard(i, first) {
     const g = G.camps[i];
@@ -1845,14 +2027,14 @@
     if (st === 1) { for (const e of enemies) if (alive(e) && e.zone === 'field') { e.ag = 90; e.tag = isBoss(e) ? e.tag : 0; } dir.nextWave = 0; }
     if (st === 2) {
       for (const e of enemies) if (alive(e) && e.zone === 'field') { e.kind = null; }
-      G.runes.forEach((q, k) => { if (!D.seals[k]) spawn('C', q.x, q.z, 'maze', { tag: 11 + k }); });
+      G.runes.forEach((q, k) => { if (!D.seals[k]) { spawn('C', q.x, q.z, 'maze', { tag: 11 + k }); guards(11 + k, q.x, q.z, 'maze'); } });
       stockWall(9 + cfg.castle);
       for (let k = 0; k < Math.round(9 * swarm()); k++) { const s = mazeSpot(3, 14) || mazeSpot(0, 99); if (s) spawn(mixKind(MIX[cfg.castle].maze), s[0], s[1], 'maze'); }
       dir.stageT = now;
     }
     if (st === 3) {
       for (const e of enemies) if (alive(e) && (e.zone === 'maze' || e.zone === 'wall') && !targets.some((t) => hyp(t.x - e.x, t.z - e.z) < 11)) e.kind = null;   // the rest flee
-      const k = G.keep, knights = Math.min(9, Math.round((4 + cfg.castle * 0.5) * (1 + 0.3 * (nPlayers() - 1))));
+      const k = G.keep, knights = Math.min(12, Math.round((nPlayers() === 1 ? 3.4 : 4) + cfg.castle * 0.5 + 1.5 * (nPlayers() - 1)));
       for (let i = 0; i < knights; i++) { const [x, z] = G.kp(i % 2 ? 3.4 : -3.4, -1 + Math.floor(i / 2) * 2.8); spawn('K', clamp(x, k.x0 + 1, k.x1 - 1), clamp(z, k.z0 + 1, k.z1 - 1), 'keep', { yaw: G.throneYaw, hunt: true }); }
       const [x, z] = G.kp(0, 8.8); spawn('B', x, z, 'keep', { slot: KING, yaw: G.throneYaw }); D.king = 1;
     }
@@ -1885,6 +2067,7 @@
   }
 
   function direct(dt) {                                             // runs with the AI, 20 times a second
+    rescale();
     const inField = targets.filter((t) => t.area === 'field');
     if (D.st === 0) {
       D.camps.forEach((c, i) => {
@@ -1923,6 +2106,12 @@
     if (progDirty) pushProg(); else if (now - lastProg > 1.5) pushProg(true);     // slow values (reserves, ram) for a new host
   }
 
+  function hitChain(k, n) {                                         // a blow against one of the two chains
+    if (D.st !== 1 || D.bridge || !(D.ch[k] < 1) || !(n > 0)) return;
+    D.ch[k] = Math.min(1, D.ch[k] + Math.min(0.5, n) / (1 + 0.3 * (nPlayers() - 1)));
+    if (D.ch[k] < 1) return;
+    commit(); wave(Math.round((4 + cfg.castle * 0.7) * swarm()), G.winch[k][1] + 14);
+  }
   function ramStage(dt, inField) {
     const crew = targets.filter((t) => (t.area === 'field' || t.area === 'bridge') && hyp(t.x, t.z - D.ram) < 6.5);
     const foes = count((e) => e.zone === 'field' && hyp(e.x, e.z - D.ram) < 4.6);
@@ -1933,12 +2122,14 @@
     if (dir.trickle <= 0 && inField.length && D.gate === 4) { dir.trickle = rnd(3.4, 5.4) / swarm(); if (count((e) => e.zone === 'field') < 7 * swarm() + cfg.castle) spawn(mixKind(MIX[cfg.castle].field.replace(/O/g, 'F')), pick([-1, 1]) * rnd(40, 50), clamp(D.ram + rnd(-16, 4), BANK + 3, CAMP_Z - 8), 'field', { hunt: true }); }
     const speed = 0.72 * (1 + 0.22 * Math.max(0, crew.length - 1));
     if (!D.bridge) {
-      if (D.ram > RAM_STOP) { if (crew.length && !foes) D.ram = Math.max(RAM_STOP, D.ram - speed * dt); if (D.ram <= RAM_STOP) { cast(['big', 'CUT THE CHAINS', '#ffd36b', 2.6]); cast(['say', 'Our sappers are at the drawbridge. Protect the ram!', 4]); wave(size + 2, D.ram + 6); progDirty = true; } }
+      if (D.ram > RAM_STOP) { if (crew.length && !foes) D.ram = Math.max(RAM_STOP, D.ram - speed * dt); if (D.ram <= RAM_STOP) { if (D.ch.some((v) => v < 1)) { cast(['big', 'SMASH THE CHAINS', '#ffd36b', 3]); cast(['say', 'Hit the glowing locks left and right of the ram with your sword!', 6]); } wave(size + 2, D.ram + 6); progDirty = true; } }
       else {
-        const near = targets.filter((t) => t.area === 'field' && hyp(t.x, t.z - D.ram) < 15).length, h0 = D.hold;
-        if (near) D.hold = Math.min(1, D.hold + dt / 24);
-        if (h0 < 0.5 && D.hold >= 0.5) wave(size, D.ram + 6);
-        if (D.hold >= 1) { D.bridge = 1; dir.hit = 3; commit(); }
+        const near = targets.some((t) => t.area === 'field' && hyp(t.x, t.z - D.ram) < 15);
+        dir.nag = (dir.nag == null ? 14 : dir.nag) - dt;
+        if (dir.nag <= 0 && near) { dir.nag = 14; cast(['say', 'The ram waits: hit the glowing locks of the two chains with your sword!', 5]); }
+        if (near) for (const k of [0, 1]) if (D.ch[k] < 1) { hitChain(k, dt / 80); break; }      // the crew of the ram helps a little
+        if (D.ch.every((v) => v >= 1) && !dir.fall) { dir.fall = now + 1.4; }
+        if (dir.fall && now > dir.fall) { D.bridge = 1; dir.hit = 3; commit(); }
       }
     } else if (D.ram > RAM_GATE) { dir.hit = (dir.hit == null ? 3 : dir.hit) - dt; if (dir.hit < 1.6 && crew.length && !foes) D.ram = Math.max(RAM_GATE, D.ram - speed * 1.3 * dt); }
     else if (D.gate > 0) { dir.hit = (dir.hit == null ? 1.6 : dir.hit) - dt; if (dir.hit <= 0 && crew.length) { dir.hit = 2.1; D.gate--; commit(); if (D.gate === 0) later(1.6, () => { if (playing() && D.st === 1) enterStage(2); }); } }
@@ -1948,7 +2139,7 @@
 
   function mazeStage(dt) {
     const left = quotaW() - D.kw, inMaze = targets.filter((t) => t.area === 'maze');
-    const have = count((e) => e.zone === 'maze' && e.kind !== 'C'), want = Math.min(20, Math.round((9 + cfg.castle * 1.2) * swarm()));
+    const have = count((e) => e.zone === 'maze' && e.kind !== 'C'), want = Math.min(28, Math.round((9 + cfg.castle * 1.2) * swarm()));
     dir.mz = (dir.mz || 0) - dt;
     if (inMaze.length && dir.mz <= 0 && have < want && (left > have || !D.door)) {
       dir.mz = (left > 0 ? rnd(1.2, 2.4) : rnd(5, 8)) / swarm();
@@ -1989,6 +2180,7 @@
       Object.assign(e, fresh);
       if (e.max < e.hp || e.max <= 1) e.max = Math.max(e.hp, T.hp * levelHp());
       if (e.kind === 'D' && D.drag !== 2) { e.kind = null; continue; }
+      Object.assign(e, { burn: null, slowT: 0, frost: 0 });
       if (e.kind === 'C' && e.tag >= 14) { const g = G.camps[e.tag - 14]; e.home = [g.x + 1.6, g.z + 1.6]; }
       if (e.kind === 'C' && e.tag < 14) { const q = G.runes[e.tag - 11]; e.home = [q.x, q.z]; }
       if (e.kind === 'B') { e.flags.fight = e.hp < e.max * 0.72 ? 1 : 0; if (D.rev) e.flags.rage = true; }
@@ -2012,18 +2204,24 @@
     burn: 0, burnDps: 0, poison: 0, chill: 0, speed: 1, castle: 0, moving: 0, reviveAt: 0 };
   const keys = {};
   const players = {};                                               // id -> { p, r, vel } of everybody in the room
-  let prof = { n: game.me.name, g: 0, u: {}, k: 0, d: 0, dmg: 0, par: 0, ch: 0 };
+  // Statistics for the leaderboards: counted for the campaign (prof) and for this castle (prof.c).
+  const STATS = { dmg: 0, k: 0, bs: 0, tk: 0, par: 0, dg: 0, d: 0, gt: 0 };
+  const newProf = () => Object.assign({ n: game.me.name, run: cfg.run, g: 0, u: {}, r: {}, e: '', ch: 0, c: null }, STATS);
+  let prof = newProf();
+  function stat(key, n) { if (!(n > 0)) return; prof[key] = (prof[key] || 0) + n; if (prof.c) prof.c[key] = (prof.c[key] || 0) + n; profDirty = true; }
+  function hurtMe(d) { stat('tk', Math.min(d, Math.max(0, me.hp))); me.hp -= d; statusDirty = true; }
+  const runeOf = (id) => { const f = id === game.me.id ? prof : game.state['pf:' + id]; const r = f && f.e && RUNES.find((q) => q.id === f.e); return r && f.r && f.r[f.e] > 0 ? { ...r, lv: f.r[f.e] } : null; };
   const up = (id) => prof.u[id] || 0;
   const maxHp = () => P.hp + 20 * up('h'), maxSt = () => P.st + 18 * up('s'), maxPotions = () => P.potions + up('p'), maxAxes = () => P.axes + 2 * up('x');
-  const swordDmg = () => P.dmg * (1 + 0.2 * up('w'));
+  const swordDmg = () => { const r = runeOf(game.me.id); return P.dmg * (1 + 0.2 * up('w')) * (r && r.id === 'b' ? 1.06 + 0.04 * r.lv : 1); };
   let profDirty = false, lastProf = 0, statusDirty = true, lastStatus = 0;
   function saveProf(force) { if (!force && (!profDirty || now - lastProf < 1.2)) return; profDirty = false; lastProf = now; game.setState('pf:' + game.me.id, prof); }
   function loadProf() {                                             // mine, or the one I left behind before a reconnect
     if (prof.run != null && prof.run === cfg.run) { saveProf(true); return; }    // still in the same campaign
     let p = game.state['pf:' + game.me.id];
     if (!p) for (const [k, v] of Object.entries(game.state)) if (k.startsWith('pf:') && v && v.n === game.me.name && !isParticipant(k.slice(3))) { p = v; game.setState(k, null); break; }
-    if (p && p.run === cfg.run) prof = Object.assign({ n: game.me.name, g: 0, u: {}, k: 0, d: 0, dmg: 0, par: 0, ch: 0 }, p);
-    else prof = { n: game.me.name, run: cfg.run, g: startGold(cfg.castle) + 9000 * (cfg.loop || 0), u: {}, k: 0, d: 0, dmg: 0, par: 0, ch: 0 };
+    if (p && p.run === cfg.run) prof = Object.assign(newProf(), p);
+    else { prof = newProf(); prof.g = startGold(cfg.castle) + 9000 * (cfg.loop || 0); }
     saveProf(true);
   }
   const startGold = (c) => [0, 1500, 3600, 6200, 9000][c] || 0;
@@ -2054,36 +2252,65 @@
   }
 
   // --- clothes and weapons
-  const BLADE = ['#d5dce4', '#e4ecf4', '#ffe2a0', '#a8e4ff', '#ffb070', '#d8a0ff', '#ff8a8a', '#ffffff'];
-  const METAL = ['#aab4c0', '#c3ccd8', '#d9b26a', '#7fa8d8', '#e0c040', '#c8d8ff', '#ffffff'];
-  function swordParts(l, color) {
-    const c = BLADE[clamp(l, 0, 7)], w = 0.075 + l * 0.006, len = 0.92 + l * 0.025;
-    const a = [part('box', [0, 0, -0.16 - len / 2], [0.025, w, len], c, undefined, { metal: true }), part('box', [0, 0, -0.12 - len / 2], [0.034, 0.02, len * 0.8], shade(c, -0.3), undefined, { metal: true }),
-      part('pyramid', [0, 0, -0.16 - len - 0.06], [0.025, 0.14, w], c, undefined, { metal: true, rot: [-Math.PI / 2, 0, 0] }),
-      part('box', [0, 0, -0.14], [0.06, 0.32 + l * 0.02, 0.06], l > 2 ? '#e0b13a' : '#8a7448', undefined, { metal: true }), part('cylinder', [0, 0, 0], [0.045, 0.24, 0.045], '#5a3a22', 'cloth', { rot: [Math.PI / 2, 0, 0] }), part('sphere', [0, 0, 0.14], 0.075, color, undefined, { metal: true })];
-    if (l >= 3) a.push(part('box', [0, 0, -0.16 - len / 2], [0.012, w * 1.5, len * 0.96], c, undefined, { glow: true, opacity: 0.4 }));
+  // The look grows with the upgrades: plain steel, gilded, winged, and at the last level a blade of dark steel and light.
+  const BLADE = ['#d5dce4', '#e4ecf4', '#ffe2a0', '#a8e4ff', '#ffb070', '#d8a0ff', '#ff8a8a', '#39415c'];
+  const METAL = ['#aab4c0', '#c3ccd8', '#d9b26a', '#7fa8d8', '#e0c040', '#c8d8ff', '#39415c'];
+  const LIGHT = '#6fe3ff', GOLDC = '#ffc94d';
+  const swordTier = (l) => (l >= 7 ? 3 : l >= 5 ? 2 : l >= 3 ? 1 : 0), armorTier = (l) => (l >= 6 ? 3 : l >= 4 ? 2 : l >= 2 ? 1 : 0);
+  const M_ = { metal: true }, G_ = { glow: true };
+  function swordParts(l, color, rune) {
+    const t = swordTier(l), k = Math.min(l, 7), c = BLADE[k], w = 0.075 + k * 0.006 + (t === 3 ? 0.055 : 0), len = 0.92 + k * 0.025 + (t === 3 ? 0.12 : 0), z = -0.16 - len / 2, tip = -0.16 - len;
+    const gl = rune ? rune.color : t === 3 ? LIGHT : c;
+    const a = [part('box', [0, 0, z], [0.03, w, len], c, undefined, M_), part('pyramid', [0, 0, tip - 0.08], [0.03, 0.18, w], c, undefined, { metal: true, rot: [-Math.PI / 2, 0, 0] }), part('cylinder', [0, 0, 0], [0.045, 0.24, 0.045], '#5a3a22', 'cloth', { rot: [Math.PI / 2, 0, 0] })];
+    if (t < 2 && !rune) a.push(part('box', [0, 0, -0.12 - len / 2], [0.04, 0.02, len * 0.8], shade(c, -0.3), undefined, M_));
+    else a.push(part('box', [0, 0, -0.14 - len * 0.44], [0.044, 0.024, len * 0.88], gl, undefined, G_), part('pyramid', [0, 0, -0.14 - len * 0.88 - 0.06], [0.044, 0.12, 0.024], gl, undefined, { glow: true, rot: [-Math.PI / 2, 0, 0] }));
+    if (t === 0) a.push(part('box', [0, 0, -0.14], [0.06, 0.32, 0.06], '#8a7448', undefined, M_), part('sphere', [0, 0, 0.14], 0.075, color, undefined, M_));
+    if (t >= 1) {                                                   // golden guard with raised ends
+      a.push(part('box', [0, 0, -0.14], [0.075, 0.3 + t * 0.03, 0.065], GOLDC, undefined, M_), part('sphere', [0, 0, 0.14], 0.08 + t * 0.012, t > 1 ? gl : color, undefined, t > 1 ? G_ : M_), part('ring', [0, 0, 0.14], [0.13, 0.25, 0.13], GOLDC, undefined, { metal: true, rot: [Math.PI / 2, 0, 0] }));
+      for (const s of [-1, 1]) a.push(part('box', [0, s * (0.18 + t * 0.02), -0.2], [0.06, 0.055, 0.17 + t * 0.03], GOLDC, undefined, { metal: true, rot: [s * 0.45, 0, 0] }));
+      a.push(part('box', [0, 0, z], [0.012, w * 1.45, len * 0.96], gl, undefined, { glow: true, opacity: 0.3 + t * 0.05 }));
+    }
+    if (t >= 2) {                                                   // gem and small wings on the guard
+      a.push(part('sphere', [0, 0, -0.14], [0.12, 0.13, 0.1], gl, undefined, G_));
+      for (const s of [-1, 1]) for (let i = 0; i < 1 + t; i++) a.push(part('pyramid', [0, s * (0.24 + i * 0.045), -0.25 + i * 0.055], [0.035, 0.26 - i * 0.045, 0.06], i % 2 ? '#fff2c4' : GOLDC, undefined, { metal: true, rot: [-Math.PI / 2 + s * (0.5 + i * 0.3), 0, 0] }));
+    }
+    if (t === 3) {                                                  // edges of light, thorns along the blade, runes, a haze around it
+      for (const s of [-1, 1]) {
+        a.push(part('box', [0, s * w * 0.5, z], [0.022, 0.018, len], gl, undefined, G_));
+        for (let i = 0; i < 4; i++) a.push(part('pyramid', [0, s * (w * 0.5 + 0.035), -0.36 - i * len * 0.2], [0.026, 0.15 - i * 0.02, 0.07], i % 2 ? c : gl, undefined, { metal: i % 2 === 1, glow: i % 2 === 0, rot: [-Math.PI / 2 + s * 0.75, 0, 0] }));
+      }
+      for (let i = 0; i < 5; i++) a.push(part('box', [0, 0, -0.34 - i * len * 0.15], [0.05, 0.075, 0.018], '#ffffff', undefined, { glow: true, rot: [i % 2 ? 0.7 : -0.7, 0, 0] }));
+      a.push(part('box', [0, 0, z - 0.03], [0.05, w * 2.3, len * 1.02], gl, undefined, { glow: true, opacity: 0.13 + Math.min(0.12, (l - 7) * 0.02) }));
+    }
     return a;
   }
-  function shieldParts(l, color) {
-    const m = METAL[clamp(l, 0, 6)];
-    return [part('box', [0, 0.06, 0], [0.62, 0.6, 0.06], color, 'wood'), part('pyramid', [0, -0.42, 0], [0.62, 0.36, 0.06], color, 'wood', { rot: [Math.PI, 0, 0] }), part('box', [0, 0.36, 0], [0.68, 0.07, 0.1], m, undefined, { metal: true }),
-      part('box', [-0.31, 0.06, 0], [0.06, 0.62, 0.1], m, undefined, { metal: true }), part('box', [0.31, 0.06, 0], [0.06, 0.62, 0.1], m, undefined, { metal: true }), part('box', [0, -0.02, -0.03], [0.09, 0.74, 0.05], '#f2ead2'), part('box', [0, 0.08, -0.03], [0.54, 0.09, 0.05], '#f2ead2'), part('sphere', [0, 0.08, -0.05], [0.2, 0.2, 0.12], m, undefined, { metal: true })];
+  function shieldParts(l, color, rune) {
+    const t = armorTier(l), m = METAL[Math.min(l, 6)], rim = t > 0 ? GOLDC : m, gl = rune ? rune.color : LIGHT, face = t === 3 ? '#39415c' : color, cross = t === 3 ? gl : '#f2ead2', co = t === 3 ? G_ : undefined;
+    const a = [part('box', [0, 0.06, 0], [0.62, 0.6, 0.06], face, t === 3 ? 'metal' : 'wood', t === 3 ? M_ : undefined), part('pyramid', [0, -0.42, 0], [0.62, 0.36, 0.06], face, t === 3 ? 'metal' : 'wood', { rot: [Math.PI, 0, 0], metal: t === 3 }), part('box', [0, 0.36, 0], [0.68, 0.07, 0.1], rim, undefined, M_),
+      part('box', [-0.31, 0.06, 0], [0.06, 0.62, 0.1], rim, undefined, M_), part('box', [0.31, 0.06, 0], [0.06, 0.62, 0.1], rim, undefined, M_), part('box', [0, -0.02, -0.03], [0.09, 0.74, 0.05], cross, undefined, co), part('box', [0, 0.08, -0.03], [0.54, 0.09, 0.05], cross, undefined, co), part('sphere', [0, 0.08, -0.05], [0.2, 0.2, 0.12], m, undefined, M_)];
+    if (t >= 1) for (const s of [-1, 1]) a.push(part('box', [s * 0.17, -0.42, 0], [0.05, 0.42, 0.09], rim, undefined, { metal: true, rot: [0, 0, s * -0.71] }), part('sphere', [s * 0.31, 0.36, -0.03], [0.12, 0.12, 0.1], rim, undefined, M_), part('sphere', [s * 0.31, -0.24, -0.03], [0.1, 0.1, 0.1], rim, undefined, M_));
+    if (t >= 2) { a.push(part('sphere', [0, 0.08, -0.09], [0.17, 0.2, 0.1], gl, undefined, G_), part('ring', [0, 0.08, -0.07], [0.27, 0.5, 0.27], rim, undefined, { metal: true, rot: [Math.PI / 2, 0, 0] })); for (const x of [-0.24, 0, 0.24]) a.push(part('pyramid', [x, 0.46 + (x ? 0 : 0.04), 0], [0.09, x ? 0.16 : 0.26, 0.07], rim, undefined, M_)); }
+    if (t === 3) for (const s of [-1, 1]) {                          // wings of gold and light on both sides
+      for (let i = 0; i < 4; i++) a.push(part('pyramid', [s * (0.43 + i * 0.015), 0.27 - i * 0.15, 0.01], [0.09, 0.42 - i * 0.05, 0.05], i % 2 ? gl : rim, undefined, { metal: i % 2 === 0, glow: i % 2 === 1, rot: [0, 0, s * (-0.55 - i * 0.24)] }));
+      a.push(part('box', [s * 0.21, 0.08, -0.034], [0.018, 0.5, 0.03], gl, undefined, G_));
+    }
+    return a;
   }
-  const SWORD = { hand: 'right', handRot: [-0.6, 0, 0], handOffset: [0, 0, 0], offset: [0.42, 1.05, -0.1], followYaw: true, fp: [0.34, -0.3, -0.45] };
-  const SHIELD_REST = { hand: 'left', handRot: [0, Math.PI / 2, 0], handOffset: [-0.08, 0.13, 0], offset: [-0.48, 1.05, -0.18], followYaw: true, fp: [-0.52, -0.46, -0.6] };
-  const SHIELD_UP = { hand: 'left', handRot: [Math.PI / 2, 0, 0], handOffset: [0, -0.04, 0], offset: [0, 1.15, -0.6], followYaw: true, fp: [-0.16, -0.12, -0.6] };
+  const SWORD = { hand: 'right', handRot: [-0.6, 0, 0], handOffset: [0, 0, 0], offset: [0.42, 1.05, -0.1], followYaw: true, fp: [0.42, -0.42, -0.75], fpRot: [0.95, 0.25, -0.2], fpScale: 0.8 };
+  const SHIELD_REST = { hand: 'left', handRot: [0, Math.PI / 2, 0], handOffset: [-0.08, 0.13, 0], offset: [-0.48, 1.05, -0.18], followYaw: true, fp: [-0.62, -0.52, -0.85], fpRot: [0.1, -0.5, 0.12], fpScale: 0.6 };
+  const SHIELD_UP = { hand: 'left', handRot: [-Math.PI / 2, 0, 0], handOffset: [0, -0.1, 0], offset: [0, 1.15, -0.6], followYaw: true, fp: [-0.22, -0.36, -0.8], fpRot: [0.05, -0.12, 0.06], fpScale: 0.68 };
   const geared = new Map();                                         // id -> what they wear right now
   const upOf = (id, k) => { const p = id === game.me.id ? prof : game.state['pf:' + id]; return (p && p.u && p.u[k]) || 0; };
   function syncGear() {
     if (!builtId) return;
     const ids = new Set(game.players.map((p) => p.id));
     for (const p of game.players) {
-      const w = upOf(p.id, 'w'), a = upOf(p.id, 'a'), color = /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '#3f6fb5', key = [w, a, color].join('|');
+      const w = upOf(p.id, 'w'), a = upOf(p.id, 'a'), color = /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '#3f6fb5', rune = runeOf(p.id), key = [w, a, color, rune ? rune.id : ''].join('|');
       if (geared.get(p.id) === key) continue;
       geared.set(p.id, key);
-      W.add('sw:' + p.id, { shape: 'parts', parts: swordParts(w, color), size: 1, p: [0, 0, 0] }); W.attach('sw:' + p.id, p.id, 0, SWORD);
-      W.add('sh:' + p.id, { shape: 'parts', parts: shieldParts(a, color), size: 1, p: [0, 0, 0] }); W.attach('sh:' + p.id, p.id, 0, shieldUp.has(p.id) ? SHIELD_UP : SHIELD_REST);
-      game.wear(p.id, { helmet: 'full', armor: true, metal: METAL[clamp(a, 0, 6)], plume: color, cape: shade(color, -0.25) });
+      W.add('sw:' + p.id, { shape: 'parts', parts: swordParts(w, color, rune), size: 1, p: [0, 0, 0] }); W.attach('sw:' + p.id, p.id, 0, SWORD);
+      W.add('sh:' + p.id, { shape: 'parts', parts: shieldParts(a, color, rune), size: 1, p: [0, 0, 0] }); W.attach('sh:' + p.id, p.id, 0, shieldUp.has(p.id) ? SHIELD_UP : SHIELD_REST);
+      game.wear(p.id, { helmet: 'full', armor: true, metal: METAL[clamp(a, 0, 6)], plume: color, cape: shade(color, -0.25), tier: armorTier(a), glow: rune ? rune.color : armorTier(a) > 2 ? LIGHT : '#ffd35a' });
     }
     for (const id of [...geared.keys()]) if (!ids.has(id)) { geared.delete(id); W.remove('sw:' + id); W.remove('sh:' + id); game.wear(id, null); }
   }
@@ -2097,13 +2324,13 @@
   // --- movement speed from everything that slows me
   let lastMove = '';
   function refreshMove() {
-    const o = { speed: 1, frozen: false, jump: true };
+    const o = { speed: 1, frozen: false, jump: true, jumps: 2 };
     if (me.dead) o.frozen = true;
     else if (playing() && isParticipant(game.me.id)) {
       if (me.blocking) o.speed = 0.5;
       if (me.charge >= 0) o.speed = 0.55;
       if (now < me.drinkUntil) o.speed = 0.35;
-      if (now < me.staggerUntil) { o.speed = 0.2; o.jump = false; }
+      if (now < me.staggerUntil) { o.speed = 0.2; o.jump = false; o.jumps = 1; }
       if (me.chill > now) o.speed *= 0.62;
       if (now < me.spinUntil) o.speed = 0.9;
     }
@@ -2144,9 +2371,16 @@
     later(0.24, () => { const hit = resolveSwing(1.7 + 1.5 * k, P.reach + 0.5, 1.0, true); if (k > 0.95) { const p = [me.pos[0] + f[0] * 1.9, me.pos[1] + 0.1, me.pos[2] + f[1] * 1.9]; share('ring', { p, r: 2.4, dur: 0.35, color: '#ffe0a0' }); share('dust', { p, count: 1 }); if (hit) game.screen({ shake: 0.25 }); } });
   }
   const share = (kind, o) => { o.p = o.p.map(r2); fx(kind, o); tell(['fx', kind, o]); };
+  function strikeChain(k, n) {                                       // my blow against a lock of the drawbridge
+    const [x, z] = G.winch[k], p = [x, B + 2, z + 0.6], left = clamp(D.ch[k] + n / (1 + 0.3 * (nPlayers() - 1)), 0, 1);
+    share('spark', { p, count: 2.4, scale: 1.4 }); snd('clang', p, 1.1, 0.8); tell(['snd', 'clang', p.map(r2), 1, 0.8]); fx('num', { p: [x, B + 3.2, z], text: Math.round(left * 100) + '%', color: '#ffd36b', scale: 1.3 }); game.screen({ hit: true, shake: 0.08 });
+    if (game.isHost) hitChain(k, n); else { tell(['cx', k, r2(n * 10) / 10]); flushOut(true); }
+  }
+  const nearChain = (pad) => { if (!D || D.st !== 1 || D.bridge) return -1; for (const k of [0, 1]) if (D.ch[k] < 1 && hyp(G.winch[k][0] - me.pos[0], G.winch[k][1] - me.pos[2]) < 1.4 + pad) return k; return -1; };
   function resolveSwing(mul, reach, arc, heavy, all) {
     if (me.dead || me.out || !playing()) return 0;
     const [px, py, pz] = me.pos, list = [];
+    { const k = nearChain(reach); if (k >= 0 && (all || Math.abs(angDiff(yawTo(G.winch[k][0] - px, G.winch[k][1] - pz), me.r)) < arc + 0.4)) strikeChain(k, 0.085 * mul * (1 + 0.06 * up('w'))); }
     for (const e of enemies) {
       if (!alive(e) || (e.inv && game.isHost)) continue;
       const T = TYPES[e.kind], dx = e.x - px, dz = e.z - pz, d = hyp(dx, dz), big = T.big || 0;
@@ -2170,10 +2404,14 @@
     else { bleed(e, val, true); snd('slash', mid, 1, heavy ? 0.8 : 1.05); }
     fx('num', { p: top, text: String(Math.max(1, Math.round(val))), color: sh && !heavy ? '#b8c0cc' : open ? '#ffd23a' : heavy ? '#ffb35a' : '#ffffff', scale: open || heavy ? 1.35 : 1 });
     if (!sh || heavy) gainFury((heavy ? 7 : 4.5) * (far ? 0.6 : 1));
-    prof.dmg += Math.round(val); profDirty = true;
-    return [e.i, Math.round(dmg), heavy ? 1 : 0, far ? 1 : 0];
+    const real = Math.round(Math.min(val, Math.max(0, e.hp))), rune = runeOf(game.me.id);
+    stat('dmg', real); if (isBoss(e)) stat('bs', real);
+    if (!rune || (sh && !heavy)) return [e.i, Math.round(dmg), heavy ? 1 : 0, far ? 1 : 0];
+    fx(rune.id === 'f' ? 'fire' : rune.id === 'i' ? 'ice' : rune.id === 't' ? 'shock' : 'magic', { p: mid, count: 0.7, color: rune.id === 'f' ? undefined : rune.color });
+    if (rune.id === 'b' && me.hp < maxHp()) { const h = Math.min(12 + rune.lv, val * (0.03 + 0.012 * rune.lv)); if (h >= 0.5) { me.hp = Math.min(maxHp(), me.hp + h); statusDirty = true; if (!(me.leechT > now)) { me.leechT = now + 0.5; fx('heal', { p: [sx, me.pos[1] + 1, sz], count: 0.4, color: '#ff6a80' }); } } }
+    return [e.i, Math.round(dmg), heavy ? 1 : 0, far ? 1 : 0, rune.id, rune.lv];
   }
-  function sendHits(h) { if (game.isHost) for (const [i, d, hv, far] of h) hurtEnemy(enemies[i], d, game.me.id, hv, far); else { tell(['h', h]); flushOut(true); } }
+  function sendHits(h) { if (game.isHost) for (const [i, d, hv, far, el, lv] of h) hurtEnemy(enemies[i], d, game.me.id, hv, far, el, lv); else { tell(['h', h]); flushOut(true); } }
   function gainFury(n) { const f0 = me.fury; me.fury = Math.min(100, me.fury + n * (1 + 0.25 * up('f'))); if (f0 < 100 && me.fury >= 100) { say('🔥 FURY READY: press X', 2.2); snd('magic', me.pos, 0.8, 1.2); } }
   function fury() {
     if (!canAct() || me.dodgeT >= 0) return;
@@ -2248,12 +2486,12 @@
   // kind: melee | arrow | blast | ring. Returns 'dodged' | 'parried' | 'blocked' | 'hit'.
   function takeHit(dmg, sx, sz, kind, eff = -1, by = -1) {
     if (me.dead || me.out || !playing() || !isParticipant(game.me.id)) return 'none';
-    if (untouchable()) { if (kind !== 'ring' && !(me.dodgeTip > now)) { me.dodgeTip = now + 0.5; say('💨 Dodged!', 0.6); gainFury(3); } return 'dodged'; }
+    if (untouchable()) { if (kind !== 'ring' && !(me.dodgeTip > now)) { me.dodgeTip = now + 0.5; say('💨 Dodged!', 0.6); stat('dg', 1); gainFury(3); } return 'dodged'; }
     const [px, py, pz] = me.pos, front = Math.abs(angDiff(yawTo(sx - px, sz - pz), me.r)) < 1.3;
     const shieldP = [px + (sx - px) * 0.3 / (hyp(sx - px, sz - pz) || 1), py + 1.2, pz + (sz - pz) * 0.3 / (hyp(sx - px, sz - pz) || 1)];
     if (me.blocking && front && (kind === 'melee' || kind === 'arrow') && now - me.blockAt < P.parry) {
       share('spark', { p: shieldP, count: 3, scale: 1.4 }); share('shock', { p: shieldP }); snd('parry', me.pos, 1.3); tell(['snd', 'parry', me.pos.map(r2), 1.2]);
-      say('✨ PARRY!', 1); gainFury(16); me.st = Math.min(maxSt(), me.st + 22); prof.par++; profDirty = true; me.blockAt = -9; me.invUntil = now + 0.35;
+      say('✨ PARRY!', 1); gainFury(16); me.st = Math.min(maxSt(), me.st + 22); stat('par', 1); me.blockAt = -9; me.invUntil = now + 0.35;
       game.screen({ flash: '#fff6d8', shake: 0.12 });
       if (kind === 'melee' && by >= 0) { if (game.isHost) parried(by); else { tell(['pa', by]); flushOut(true); } }
       return 'parried';
@@ -2269,7 +2507,7 @@
         me.st = 0; me.lastAct = now; me.staggerUntil = now + 0.8; setBlocking(false); d *= 0.6; say('💥 Guard broken!', 1); snd('crash', me.pos, 0.8, 1.3);
       }
     }
-    me.hp -= d; statusDirty = true; me.lastHurt = now;
+    hurtMe(d); me.lastHurt = now;
     { const k = kind + (by >= 0 && enemies[by] ? ':' + enemies[by].kind : ''); hurtBy[k] = (hurtBy[k] || 0) + Math.round(d); }
     effect(eff, dmg);
     if (me.charge >= 0 && d > 14) { me.charge = -1; }
@@ -2288,7 +2526,7 @@
   function die() {
     if (me.dead) return;
     if (me.blocking) setBlocking(false);
-    me.hp = 0; me.dead = true; me.lives--; me.out = me.lives <= 0; me.charge = -1; me.queue = false; me.burn = me.poison = me.chill = 0; prof.d++; profDirty = true;
+    me.hp = 0; me.dead = true; me.lives--; me.out = me.lives <= 0; me.charge = -1; me.queue = false; me.burn = me.poison = me.chill = 0; stat('d', 1);
     shout('YOU DIED', '#ff4d4d', me.out ? 4.4 : 3.2); snd('death'); game.screen({ hurt: 1 }); share('gore', { p: [me.pos[0], me.pos[1] + 1, me.pos[2]], count: 0.7 });
     game.anim(game.me.id, 'die', { on: true }); tell(['die', 1]);
     statusDirty = true; sendStatus(true);
@@ -2380,7 +2618,7 @@
       const E = ELEM[z.eff >= 0 ? z.eff : 2];
       if (!z.on) { z.on = true; W.add('zn' + z.id, { shape: 'cylinder', p: [z.x, z.y + 0.04, z.z], size: [z.r * 2, 0.06, z.r * 2], color: E.color, glow: true, opacity: 0.32 }); snd(E.snd, [z.x, z.y, z.z], 0.9); }
       z.tick -= dt; if (z.tick <= 0) { z.tick = 0.3; fx(E.fx === 'goo' ? 'magic' : E.fx, { p: [z.x, z.y + 0.2, z.z], count: 0.6, radius: z.r * 0.8, color: E.kind === 'poison' ? E.color : undefined }); }
-      if (active && hyp(px - z.x, pz - z.z) < z.r && py - z.y < 0.8 && !untouchable()) { me.hp -= z.dps * dt; statusDirty = true; effect(z.eff, 20); if (!(me.zoneT > now)) { me.zoneT = now + 0.6; game.screen({ hurt: 0.25 }); snd('sizzle', me.pos, 0.8); } if (me.hp <= 0) die(); }
+      if (active && hyp(px - z.x, pz - z.z) < z.r && py - z.y < 0.8 && !untouchable()) { hurtMe(z.dps * dt); effect(z.eff, 20); if (!(me.zoneT > now)) { me.zoneT = now + 0.6; game.screen({ hurt: 0.25 }); snd('sizzle', me.pos, 0.8); } if (me.hp <= 0) die(); }
       if (now > z.t1) { W.remove('zn' + z.id); return false; }
       return true;
     });
@@ -2419,6 +2657,7 @@
           const T = TYPES[e.kind], h = e.kind === 'H' ? 0.6 : T.sz * 0.55, q = near(e.x, e.y + h, e.z);
           if (hyp(q[0], q[2]) < 0.6 + (T.big || 0) && Math.abs(q[1]) < h + 0.35) { sendHits([hitEnemy(e, a.dmg, false, true)]); tell(['pjx', id]); game.screen({ hit: true }); gone = true; break; }
         }
+        if (!gone && a.by === game.me.id && D.st === 1 && !D.bridge) for (const k of [0, 1]) if (D.ch[k] < 1) { const w = G.winch[k], q = near(w[0], B + 1.8, w[1]); if (hyp(q[0], q[2]) < 1.3 && Math.abs(q[1]) < 1.6) { strikeChain(k, 0.12); tell(['pjx', id]); gone = true; break; } }
       } else if (active) {
         const q = near(px, py + 0.95, pz);
         if (hyp(q[0], q[2]) < (a.kind === 2 ? 0.62 : 0.48) && Math.abs(q[1]) < 1) { const res = takeHit(a.dmg, a.o[0], a.o[2], 'arrow', a.eff); if (res !== 'dodged' && res !== 'none') { tell(['pjx', id]); gone = true; } }
@@ -2436,6 +2675,15 @@
   // ===========================================================================
   // Events from the host and from the other players
   // ===========================================================================
+  function runeHit([, i, el, dmg, by, src]) {                        // a rune did its work: fire, ice or lightning on every screen
+    const e = enemies[i]; if (!e || !e.kind) return;
+    const T = TYPES[e.kind], p = [e.x, e.y + T.sz * 0.6, e.z];
+    if (el === 'f') fx('fire', { p, count: 0.9, radius: 0.35 });
+    else if (el === 'i') { fx('ice', { p, count: 3, scale: 1.4 }); fx('ring', { p: [e.x, e.y, e.z], r: 2, dur: 0.35, color: '#8fe4ff' }); snd('freeze', p, 1); }
+    else { const s = enemies[src]; fx('bolt', { p: s && s.kind ? [s.x, s.y + TYPES[s.kind].sz * 0.6, s.z] : [e.x, e.y + 7, e.z], to: p, color: '#d3b4ff', dur: 0.26 }); fx('shock', { p, color: '#c9a2ff' }); if (!(runeHit.t > now)) { runeHit.t = now + 0.15; snd('zap', p, 0.7); } }
+    fx('num', { p: [e.x + rnd(-0.3, 0.3), e.y + T.sz * 0.95, e.z], text: String(Math.max(1, dmg)), color: el === 'f' ? '#ff9a4a' : el === 'i' ? '#a8ecff' : '#dcc0ff', scale: el === 'f' ? 0.8 : 1.05 });
+    if (by === game.me.id) { stat('dmg', dmg); if (isBoss(e)) stat('bs', dmg); }
+  }
   function handleEv(ev, from) {
     if (!Array.isArray(ev)) return;
     const mine = from === game.me.id;
@@ -2463,7 +2711,7 @@
         const [, i, by, gold, kind] = ev, e = enemies[i];
         if (e && !game.isHost) { e.hp = 0; }
         if (gold) { gainGold(gold); if (by === game.me.id || isBoss({ kind })) fx('gold', { p: [e.x, e.y + 1.2, e.z], count: isBoss({ kind }) ? 5 : 0.7 }); }
-        if (by === game.me.id && kind !== 'Y') { prof.k++; profDirty = true; gainFury(7); game.screen({ hit: 'kill' }); snd('coin', e ? [e.x, e.y, e.z] : null, 0.5); }
+        if (by === game.me.id && kind !== 'Y') { stat('k', 1); gainFury(7); game.screen({ hit: 'kill' }); snd('coin', e ? [e.x, e.y, e.z] : null, 0.5); }
         if (kind === 'C') shout('CHAMPION SLAIN', '#ffd36b', 2); if (kind === 'B') { shout('THE KING IS SLAIN', '#ffd36b', 5); game.music(null); later(0.6, () => snd('fanfare', null, 1.2)); cheer(); } if (kind === 'D') { shout('THE DRAGON HAS FALLEN', '#ffd36b', 6); game.music(null); later(0.6, () => snd('fanfare', null, 1.2)); cheer(); }
         return;
       }
@@ -2481,18 +2729,20 @@
       case 'dr': if (!mine) game.anim(from, 'drink', { duration: P.drinkTime }); return;
       case 'ht': if (!mine) game.anim(from, 'hit', {}); return;
       case 'die': if (!mine) { game.anim(from, 'die', { on: !!ev[1] }); if (ev[1]) say(`💀 ${nameOf(from)} has fallen`, 2); } return;
-      case 'h': if (game.isHost && !mine && playing() && Array.isArray(ev[1])) for (const h of ev[1].slice(0, 14)) if (enemies[h[0]]) hurtEnemy(enemies[h[0]], +h[1], from, h[2], h[3]); return;
+      case 'h': if (game.isHost && !mine && playing() && Array.isArray(ev[1])) for (const h of ev[1].slice(0, 14)) if (enemies[h[0]]) hurtEnemy(enemies[h[0]], +h[1], from, h[2], h[3], h[4], h[5]); return;
+      case 'cx': if (game.isHost && !mine && playing() && (ev[1] === 0 || ev[1] === 1)) { const p = players[from], w = G.winch[ev[1]]; if (p && hyp(p.p[0] - w[0], p.p[2] - w[1]) < 45) hitChain(ev[1], +ev[2]); } return;
+      case 'el': runeHit(ev); return;
       case 'pa': if (game.isHost && !mine && playing()) parried(ev[1]); return;
       default:
     }
   }
   const chargers = new Map();
-  function gainGold(n) { prof.g += n; profDirty = true; me.goldT = now; me.goldN = (me.goldN && now - (me.goldS || 0) < 1.5 ? me.goldN : 0) + n; me.goldS = now; }
+  function gainGold(n) { prof.g += n; stat('gt', n); me.goldT = now; me.goldN = (me.goldN && now - (me.goldS || 0) < 1.5 ? me.goldN : 0) + n; me.goldS = now; }
 
   // ===========================================================================
   // Panel: lobby, results, shop
   // ===========================================================================
-  const KEYS_HELP = [['Attack', 'Left click or F (three hits in a row)'], ['Heavy attack', 'Hold the attack button, then let go'], ['Shield', 'Hold right click or E'], ['Parry', 'Raise the shield just before a hit'], ['Roll', 'Q + a direction'], ['Throw axe', 'G (aim with the dot)'], ['Fury spin', 'X when the bar is full'], ['Potion', 'R'], ['Run / jump', 'Shift / Space (attack while running to lunge)'], ['Shop', 'B at the camp']];
+  const KEYS_HELP = [['Attack', 'Left click or F (three hits in a row)'], ['Heavy attack', 'Hold the attack button, then let go'], ['Shield', 'Hold right click or E'], ['Parry', 'Raise the shield just before a hit'], ['Roll', 'Q + a direction'], ['Throw axe', 'G (aim with the dot)'], ['Fury spin', 'X when the bar is full'], ['Potion', 'R'], ['Run', 'Shift (attack while running to lunge)'], ['Jump', 'Space, again in the air to jump twice'], ['Shop', 'B at the camp'], ['Emotes', 'T opens the wheel']];
   dom('keys').innerHTML = KEYS_HELP.map(([a, b]) => `<b>${a}</b><span>${b}</span>`).join('');
   const sel = { castle: 0, diff: 1 };
   dom('castles').innerHTML = CASTLES.map((c, i) => `<button class="castle" data-i="${i}" style="--a:${c.ui[0]};--b:${c.ui[1]}"><i>${c.icon}</i>${c.roman}. ${c.name}<small>${c.line}</small></button>`).join('');
@@ -2509,6 +2759,7 @@
       for (const b of dom('castles').children) { b.className = 'castle' + (+b.dataset.i === s.castle ? ' on' : +b.dataset.i < s.castle ? ' off' : ''); b.disabled = !game.isHost; }
       for (const b of dom('diffs').children) { b.className = +b.dataset.i === s.diff ? 'on' : ''; b.disabled = !game.isHost; }
       dom('startGold').textContent = s.castle ? `Everyone starts with ${startGold(s.castle)} gold` : '';
+      { const n = nPlayers(), c = crowd(n); dom('crowd').textContent = `⚔️ ${n} ${n === 1 ? 'knight' : 'knights'}: ${n === 1 ? 'a smaller enemy army for a lone fighter' : `×${(c.swarm / crowd(1).swarm).toFixed(1)} enemies, ×${(c.boss / crowd(1).boss).toFixed(1)} boss health`}. The difficulty follows everybody who joins or leaves, also in the middle of a castle.`; }
       dom('start').disabled = !game.isHost;
       dom('waiting').textContent = game.isHost ? `${game.players.length} ${game.players.length === 1 ? 'knight' : 'knights'} ready` : 'Waiting for the host to start…';
     }
@@ -2519,10 +2770,9 @@
       big.className = 'big ' + (ph === 'lost' ? 'lose' : ph === 'victory' ? 'gold' : 'win');
       big.textContent = ph === 'lost' ? 'The castle holds…' : ph === 'victory' ? '👑 The five crowns are yours!' : `${T.king} is slain!`;
       dom('resultText').textContent = ph === 'lost' ? `All knights have fallen after ${t(cfg.secs)}. Your gold and upgrades are safe: buy something and try again. The castle will be built anew.`
-        : ph === 'victory' ? `Five kings and a dragon defeated in ${t(cfg.total)}, ${cfg.slain} enemies slain${cfg.tries ? `, ${cfg.tries} failed ${cfg.tries === 1 ? 'attempt' : 'attempts'}` : ', without losing once'}. New Game+ starts over with stronger enemies, and you keep your upgrades.`
+        : ph === 'victory' ? `Five kings and a dragon defeated in ${t(cfg.total)}, ${cfg.slain} enemies slain${cfg.tries ? `, ${cfg.tries} failed ${cfg.tries === 1 ? 'attempt' : 'attempts'}` : ', without losing once'}. New Game+ starts over with stronger enemies. You keep everything, upgrades go further, and the quartermaster sells elemental runes for your sword.`
           : `${T.name} fell in ${t(cfg.secs)}. Next: castle ${CASTLES[cfg.castle + 1].roman}, ${CASTLES[cfg.castle + 1].name}. ${CASTLES[cfg.castle + 1].line}.`;
-      const table = dom('resultTable'); table.innerHTML = '<tr><th>Knight</th><th>Kills</th><th>Damage</th><th>Parries</th><th>Deaths</th><th>Gold</th></tr>';
-      for (const p of game.players) { const f = p.id === game.me.id ? prof : game.state['pf:' + p.id] || {}, tr = document.createElement('tr'); for (const v of [p.name, f.k || 0, f.dmg || 0, f.par || 0, f.d || 0, f.g || 0]) { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); } table.appendChild(tr); }
+      renderLeaderboards();
       const nx = dom('next'); nx.disabled = !game.isHost;
       nx.textContent = ph === 'lost' ? 'Try again' : ph === 'victory' ? 'New Game+' : `March to ${CASTLES[cfg.castle + 1].name}`;
       dom('nextWait').textContent = game.isHost ? '' : 'The host continues when everybody is ready.';
@@ -2530,26 +2780,64 @@
     if (done || inPlay) renderShop();
     const vis = inPlay ? shopOpen : now >= panelHold;
     const key = [vis, ph === 'lobby' ? 1 : done ? 2 : 3].join();
-    if (key !== panelKey) { panelKey = key; panelOpen = vis; game.setPanel(vis ? { visible: true, width: ph === 'lobby' ? 720 : 680, height: ph === 'lobby' ? 690 : done ? 700 : 520, position: 'center' } : { visible: false }); }
+    if (key !== panelKey) { panelKey = key; panelOpen = vis; game.setPanel(vis ? { visible: true, width: ph === 'lobby' ? 720 : done ? 900 : 700, height: ph === 'lobby' ? 710 : done ? 740 : cfg.loop ? 700 : 560, position: 'center', close: ph === 'lobby' ? 'leave' : 'hide' } : { visible: false }); }
+  }
+  const setHtml = (el, html) => { if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; } };   // never swap a button under a click
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+  // Leaderboards after every castle: one ranking for each thing worth bragging about.
+  const BOARDS = [['dmg', '⚔️ Damage done', '#ff8a3d'], ['k', '💀 Enemies killed', '#e5484d'], ['bs', '👑 Damage to bosses', '#b06bff'], ['tk', '🩸 Damage taken', '#c23b5a'], ['par', '🛡️ Parries', '#5aa9ff'], ['dg', '💨 Blows dodged', '#46c4b0'], ['gt', '💰 Gold earned', '#ffcf5a'], ['d', '☠️ Falls', '#8f96a3']];
+  let boardAll = false;
+  dom('boardSel').onclick = (e) => { const b = e.target.closest('button'); if (b) { boardAll = b.dataset.a === '1'; renderLeaderboards(); } };
+  function renderLeaderboards() {
+    setHtml(dom('boardSel'), `<button data-a="0" class="${boardAll ? '' : 'on'}">This castle</button><button data-a="1" class="${boardAll ? 'on' : ''}">Whole campaign</button>`);
+    const list = game.players.map((p) => { const f = p.id === game.me.id ? prof : game.state['pf:' + p.id] || {}; return { me: p.id === game.me.id, name: p.name, v: (boardAll ? f : f.c && f.c.id === cfg.id ? f.c : {}) || {} }; });
+    const val = (q, k) => Math.round(+q.v[k] || 0), num = (n) => n.toLocaleString('en-US');
+    setHtml(dom('board'), BOARDS.map(([k, title, color]) => {
+      const rows = list.slice().sort((a, b) => val(b, k) - val(a, k)), top = Math.max(1, val(rows[0], k));
+      let place = 0, last = null;
+      return `<div class="cat"><h3>${title}</h3>${rows.map((q, i) => { const v = val(q, k); if (v !== last) { place = i; last = v; } return `<div class="rank${q.me ? ' me' : ''}" style="--w:${Math.round(v / top * 100)}%;--c:${color}"><em>${v && rows.length > 1 && place < 3 ? ['🥇', '🥈', '🥉'][place] : place + 1}</em><span>${esc(q.name)}</span><b>${num(v)}</b></div>`; }).join('')}</div>`;
+    }).join(''));
+    // the best knight: share of damage and kills counts most, then parries; falling costs
+    const sum = (k) => Math.max(1, list.reduce((n, q) => n + val(q, k), 0)), score = (q) => 3 * val(q, 'dmg') / sum('dmg') + 2 * val(q, 'k') / sum('k') + val(q, 'par') / sum('par') + 0.5 * val(q, 'dg') / sum('dg') - 0.3 * val(q, 'd') / sum('d');
+    const best = list.slice().sort((a, b) => score(b) - score(a))[0];
+    setHtml(dom('mvp'), list.length > 1 && best && val(best, 'dmg') ? `<span class="mvp">🏅 Best knight: ${esc(best.name)}</span>` : '');
   }
   let shopOpen = false;
   const atCamp = () => me.pos[2] > CAMP_Z - 1 && me.pos[1] > B - 3;
+  const loopNo = () => (cfg.loop || 0) + (cfg.phase === 'victory' ? 1 : 0);
+  const capOf = (u) => u.cost.length + (u.id === 'l' ? 1 : 3) * loopNo(), runeCap = () => 5 + 2 * Math.max(0, loopNo() - 1);
+  const pips = (l, cap) => (cap > 12 ? `${'●'.repeat(Math.min(8, l))} ${l} / ${cap}` : '●'.repeat(l) + '○'.repeat(Math.max(0, cap - l)));
   function renderShop() {
     dom('purse').textContent = `💰 ${prof.g}`;
     const can = cfg.phase !== 'play' || atCamp();
-    dom('shop').innerHTML = UPGRADES.map((u) => {
-      const l = up(u.id), max = l >= u.cost.length, c = u.cost[l];
-      return `<div class="item"><i>${u.icon}</i><div><b>${u.name}</b><small>${u.text}</small><span class="pips">${'●'.repeat(l)}${'○'.repeat(u.cost.length - l)}</span></div><button data-u="${u.id}" ${max || !can || prof.g < c ? 'disabled' : ''}>${max ? 'Max' : c + ' 💰'}</button></div>`;
-    }).join('') + (can ? '' : '<p class="muted">The quartermaster is at the camp.</p>');
+    setHtml(dom('shop'), UPGRADES.map((u) => {
+      const l = up(u.id), cap = capOf(u), max = l >= cap, c = priceAt(u.cost, l);
+      return `<div class="item"><i>${u.icon}</i><div><b>${u.name}</b><small>${u.text}</small><span class="pips">${pips(l, cap)}</span></div><button data-u="${u.id}" ${max || !can || prof.g < c ? 'disabled' : ''}>${max ? 'Max' : c + ' 💰'}</button></div>`;
+    }).join('') + (can ? '' : '<p class="muted">The quartermaster is at the camp.</p>'));
+    setHtml(dom('runeBox'), loopNo() < 1 ? '<p class="muted">🔒 <b>Elemental runes</b> for your sword (fire, frost, storm, blood) and higher upgrade levels: finish the campaign and start New Game+.</p>'
+      : `<h2>✨ Elemental runes for the sword</h2><div class="shop">${RUNES.map((r) => {
+        const l = prof.r[r.id] || 0, max = l >= runeCap(), c = priceAt(RUNE_COST, l), on = prof.e === r.id && l > 0;
+        return `<div class="item${on ? ' on' : ''}"><i>${r.icon}</i><div><b style="color:${r.color}">${r.name}</b><small>${r.text}</small><span class="pips">${pips(l, runeCap())}</span></div><div class="two"><button data-r="${r.id}" ${max || !can || prof.g < c ? 'disabled' : ''}>${max ? 'Max' : c + ' 💰'}</button>${l ? `<button class="secondary" data-e="${r.id}" ${on ? 'disabled' : ''}>${on ? 'In use' : 'Use'}</button>` : ''}</div></div>`;
+      }).join('')}</div>`);
   }
+  const canShop = () => cfg.phase !== 'play' || atCamp();
+  function bought() { statusDirty = true; saveProf(true); syncGear(); renderPanel(); return true; }
   function buy(id) {
-    const u = UPGRADES.find((q) => q.id === id), l = up(id);
-    if (!u || l >= u.cost.length || prof.g < u.cost[l] || (cfg.phase === 'play' && !atCamp())) { snd('deny'); return false; }
-    prof.g -= u.cost[l]; prof.u[id] = l + 1; snd('buy');
+    const u = UPGRADES.find((q) => q.id === id), l = up(id), c = u ? priceAt(u.cost, l) : 0;
+    if (!u || l >= capOf(u) || prof.g < c || !canShop()) { snd('deny'); return false; }
+    prof.g -= c; prof.u[id] = l + 1; snd('buy');
     if (id === 'h') me.hp = Math.min(maxHp(), me.hp + 20); if (id === 'p') me.potions++; if (id === 'x') me.axes += 2; if (id === 'l' && cfg.phase === 'play') me.lives++;
-    statusDirty = true; saveProf(true); syncGear(); renderPanel(); return true;
+    if ((id === 'w' && swordTier(l + 1) > swordTier(l)) || (id === 'a' && armorTier(l + 1) > armorTier(l))) { fx('magic', { p: [me.pos[0], me.pos[1] + 1, me.pos[2]], count: 3, color: LIGHT }); snd('magic', me.pos, 1); }
+    return bought();
   }
-  dom('shop').onclick = (e) => { const b = e.target.closest('button'); if (b && b.dataset.u) buy(b.dataset.u); };
+  function buyRune(id) {
+    const l = prof.r[id] || 0, c = priceAt(RUNE_COST, l);
+    if (!RUNES.some((q) => q.id === id) || loopNo() < 1 || l >= runeCap() || prof.g < c || !canShop()) { snd('deny'); return false; }
+    prof.g -= c; prof.r[id] = l + 1; if (!l) prof.e = id; snd('buy'); snd('magic', null, 0.8); return bought();
+  }
+  function useRune(id) { if (!(prof.r[id] > 0)) return false; prof.e = id; snd('magic', null, 0.7, 1.2); return bought(); }
+  dom('shopBox').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.u) buy(b.dataset.u); else if (b.dataset.r) buyRune(b.dataset.r); else if (b.dataset.e) useRune(b.dataset.e); };
   dom('shopClose').onclick = () => { shopOpen = false; renderPanel(); };
   dom('exit').onclick = () => game.leave();
   dom('start').onclick = () => { if (!game.isHost) return; startCastle(sel.castle, { diff: sel.diff, loop: 0, run: Date.now(), startCastle: sel.castle, total: 0, castles: 0, slain: 0, tries: 0 }); };
@@ -2573,13 +2861,18 @@
       if (!left.length) return '🚩 Both war camps are ours!';
       left.sort((a, b) => hyp(G.camps[a].x - me.pos[0], G.camps[a].z - me.pos[2]) - hyp(G.camps[b].x - me.pos[0], G.camps[b].z - me.pos[2]));
       const i = left[0], c = D.camps[i], g = G.camps[i];
-      return `🚩 Take the war camps ${2 - left.length}/2 · ${c.s ? `hold the banner ${Math.round(c.hold * 100)}%` : `slay ${CHAMPS[cfg.castle][3 + i][0]}`} · ${arrowTo(g.x, g.z)}`;
+      return `🚩 Take the war camps ${2 - left.length}/2 · ${c.s ? `hold the banner ${Math.round(c.hold * 100)}%` : `slay ${champName(14 + i)}`} · ${arrowTo(g.x, g.z)}`;
     }
     if (D.st === 1) {
       if (D.gate <= 0) return '🚪 The gate is open: storm the castle!';
       if (D.bridge) return `🐏 Break the gate ${4 - D.gate}/4 · ${arrowTo(0, D.ram)}`;
-      if (D.ram <= RAM_STOP + 0.02) return `⛓️ Protect the ram while the chains are cut: ${Math.round(D.hold * 100)}% · ${arrowTo(0, D.ram)}`;
-      return `🐏 Push the ram to the moat ${Math.round((RAM_START - D.ram) / (RAM_START - RAM_STOP) * 100)}% · ${arrowTo(0, D.ram)}`;
+      const cut = D.ch.filter((v) => v >= 1).length;
+      if (D.ram <= RAM_STOP + 0.02 || (cut < 2 && nearChain(5) >= 0)) {
+        if (cut === 2) return '⛓️ The drawbridge is coming down!';
+        const k = [0, 1].filter((q) => D.ch[q] < 1).sort((a, b) => hyp(G.winch[a][0] - me.pos[0], G.winch[a][1] - me.pos[2]) - hyp(G.winch[b][0] - me.pos[0], G.winch[b][1] - me.pos[2]))[0];
+        return `⛓️ Smash the drawbridge chains ${cut}/2 with your sword (${Math.round(D.ch[k] * 100)}%) · ${arrowTo(...G.winch[k])}`;
+      }
+      return `🐏 Push the ram to the moat ${Math.floor((RAM_START - D.ram) / (RAM_START - RAM_STOP) * 100)}% · ${arrowTo(0, D.ram)} · ⛓️ chains ${cut}/2`;
     }
     if (D.st === 2) {
       const s = D.seals.filter((v) => v === 2).length, w = Math.min(quotaW(), D.kw), a = Math.min(quotaA(), D.ka);
@@ -2605,6 +2898,7 @@
     if (!me.dead && !me.out) {
       if (atCamp() && hyp(me.pos[0] - G.shop[0], me.pos[2] - G.shop[1]) < 6) h.prompt = 'B: open the shop';
       else if (D.st === 0) D.camps.forEach((c, i) => { if (c.s === 1 && hyp(G.camps[i].x - me.pos[0], G.camps[i].z - me.pos[2]) < 14) h.prompt = hyp(G.camps[i].x - me.pos[0], G.camps[i].z - me.pos[2]) < 7 ? `Raising our banner… ${Math.round(c.hold * 100)}%` : 'Stand at the banner!'; });
+      else if (nearChain(2.5) >= 0) h.prompt = 'Attack the glowing lock to smash the chain!';
       else if (D.st === 1 && D.gate > 0 && !(D.ram <= RAM_STOP + 0.02 && !D.bridge)) { const q = ramInfo(); if (q.foes) h.prompt = 'Enemies block the ram!'; else if (!q.crew) h.prompt = 'Stand next to the ram to push it'; }
     }
     let b = null;
@@ -2635,10 +2929,10 @@
   // ===========================================================================
   // Castle flow on every client
   // ===========================================================================
-  const startLives = () => P.lives + up('l') + ((cfg.n || 1) === 1 ? 1 : 0);   // a lone knight gets one more
+  const startLives = () => P.lives + up('l') + (nPlayers() === 1 ? 1 : 0);   // a lone knight gets one more
   const STAGE_TEXT = [
     ['TAKE THE WAR CAMPS', 'Slay both captains and raise our banners. Watch out for the catapults!'],
-    ['BRING UP THE RAM', 'Stand next to the ram to push it to the gate. Enemies in its way stop it.'],
+    ['BRING UP THE RAM', 'Stand next to the ram to push it. At the moat, smash the two chains that hold the drawbridge.'],
     ['INTO THE MAZE', 'Three champions guard the rune seals. Slay warriors and archers, too: the stairs by the gate lead up the walls.'],
     ['THE THRONE ROOM IS OPEN', 'Follow the pillar of light. The king is waiting behind his knights.'],
     ['THE DRAGON', 'Stay behind the pillars when it breathes fire!'],
@@ -2646,7 +2940,8 @@
   function onStage(prev, live) {
     if (!live) return;
     const [a, b] = STAGE_TEXT[D.st];
-    if (D.st !== 4) shout(a, '#ffd36b', 3.6); sub(b, 7); snd('horn', null, 0.9);
+    if (D.st !== 4) shout(D.st === 2 ? G.maze.name.toUpperCase() : a, '#ffd36b', 3.6);
+    sub(D.st === 2 ? `Slay warriors and archers and three champions: ${[11, 12, 13].map(champName).join(', ')}.` : b, D.st === 2 ? 10 : 7); snd('horn', null, 0.9);
     me.potions = Math.max(me.potions, maxPotions()); me.axes = Math.max(me.axes, maxAxes());
     if (me.out) { me.out = false; me.lives = 1; me.dead = false; me.arrived = false; me.hp = maxHp(); me.st = maxSt(); me.invUntil = now + 2; game.teleport(checkpoint(), 0); say('You are back in the fight!', 3); }
     else if (D.st < 4 || me.lives < 3) me.lives = Math.min(startLives() + 1, me.lives + 1);
@@ -2658,7 +2953,7 @@
   function warmUp() {
     const c = cfg.castle, looks = [], seen = new Set(), add = (k, v) => { const g = gearOf(k, c, v), id = JSON.stringify(g); if (!seen.has(id)) { seen.add(id); looks.push([TYPES[k].sz, g]); } };
     for (const k of new Set((MIX[c].field + MIX[c].maze + 'AK' + (c === 1 || c === 4 ? 'H' : c === 3 ? 'N' : '')).split(''))) for (let v = 0; v < 3; v++) add(k, v);
-    for (let v = 11; v < 16; v++) add('C', v);
+    for (let v = 11; v < 16; v++) { const t = TRAITS[deal(v).trait], g = gearOf('C', c, 11 + deal(v).who); looks.push([TYPES.C.sz * ((t && t.sz) || 1), g]); }
     add('B', 0); if (c === 4) add('D', 0);
     warm = looks;
   }
@@ -2671,6 +2966,7 @@
   }
   function beginCastle() {
     loadProf();
+    if (!prof.c || prof.c.id !== cfg.id) { prof.c = Object.assign({ id: cfg.id }, STATS); saveProf(true); }
     tasks = []; outbox = []; clearHazards(); distMaps.clear(); shown = null; shopOpen = false;
     for (const e of enemies) { e.kind = null; drawEnemy(e); e.inv = false; e.flags = {}; }
     const saved = game.state.prog, joined = saved && saved.id === cfg.id;
@@ -2793,12 +3089,12 @@
   function myDangers(dt) {                                          // moat, spikes, falling, burning, poison
     const [x, y, z] = me.pos;
     if (y < B - (G.T.moat.tex === 'sand' ? 1.9 : 1.1) && inRect(x, z, MOAT) && !inRect(x, z, ISLE)) {
-      me.hp -= G.T.moat.dps * dt; statusDirty = true;
+      hurtMe(G.T.moat.dps * dt);
       if (!(me.moatT > now)) { me.moatT = now + 0.8; say(G.T.moat.text, 1); game.screen({ hurt: 0.3 }); snd(G.T.moat.glow ? 'sizzle' : 'hurt', me.pos, 0.7); if (G.T.moat.glow) fx('fire', { p: [x, y + 0.6, z], count: 1.5 }); }
     }
-    if (y > MH - 0.5 && y < MH + 1.2 && x > X0 + 0.3 && x < -X0 - 0.3 && z > Z0 + 0.3 && z < Z1 - 0.4 && !inRect(x, z, G.keep, 1)) { me.hp -= 30 * dt; statusDirty = true; if (!(me.moatT > now)) { me.moatT = now + 0.6; say('🗡 Spikes! Get off the walls!', 0.8); game.screen({ hurt: 0.4 }); } }
-    if (me.burn > now) { me.hp -= me.burnDps * dt; statusDirty = true; if (Math.random() < dt * 8) fx('fire', { p: [x, y + 1, z], count: 0.5 }); }
-    if (me.poison > now) { me.hp -= me.burnDps * dt; statusDirty = true; if (Math.random() < dt * 5) fx('goo', { p: [x, y + 1.2, z], count: 0.25, color: '#9dff5a' }); }
+    if (y > MH - 0.5 && y < MH + 1.2 && x > X0 + 0.3 && x < -X0 - 0.3 && z > Z0 + 0.3 && z < Z1 - 0.4 && !inRect(x, z, G.keep, 1)) { hurtMe(30 * dt); if (!(me.moatT > now)) { me.moatT = now + 0.6; say('🗡 Spikes! Get off the walls!', 0.8); game.screen({ hurt: 0.4 }); } }
+    if (me.burn > now) { hurtMe(me.burnDps * dt); if (Math.random() < dt * 8) fx('fire', { p: [x, y + 1, z], count: 0.5 }); }
+    if (me.poison > now) { hurtMe(me.burnDps * dt); if (Math.random() < dt * 5) fx('goo', { p: [x, y + 1.2, z], count: 0.25, color: '#9dff5a' }); }
     if (me.chill > now && Math.random() < dt * 4) fx('ice', { p: [x, y + 1.2, z], count: 0.2 });
     if (y < B - 12) me.hp = 0;
     if (me.hp <= 0) die();
@@ -2807,6 +3103,11 @@
   function ambience() {                                             // small lights and sparks that bring the scene to life
     if (now < ambT) return; ambT = now + 0.3;
     G.runes.forEach((q, k) => { if (D.seals[k] < 2 && hyp(q.x - me.pos[0], q.z - me.pos[2]) < 22) fx('magic', { p: [q.x, B + 0.3, q.z], count: 0.35, radius: 1.8, color: G.T.window }); });
+    for (const p of game.players) {                                  // the best swords and every rune shed sparks
+      const q = players[p.id], r = runeOf(p.id); if (!q || (!r && upOf(p.id, 'w') < 7) || Math.random() < 0.4) continue;
+      const f = fwd(q.r), s = [q.p[0] - f[1] * 0.45 + f[0] * 0.5, q.p[1] + 1.05, q.p[2] + f[0] * 0.45 + f[1] * 0.5];
+      fx(r && r.id === 'f' ? 'fire' : r && r.id === 'i' ? 'ice' : 'magic', { p: s, count: 0.16, scale: 0.5, radius: 0.12, color: r ? (r.id === 'f' ? undefined : r.color) : LIGHT });
+    }
     if (D.door && D.king < 2) fx('magic', { p: [G.doorOut[0], B + 0.4, G.doorOut[1]], count: 0.3, radius: 1, color: '#ffd36b' });
     for (const e of enemies) if (alive(e)) { if (e.kind === 'B' && e.hp < e.max * 0.35) fx(ELEM[cfg.castle].fx === 'dust' ? 'spark' : ELEM[cfg.castle].fx === 'goo' ? 'magic' : ELEM[cfg.castle].fx, { p: [e.x, e.y + 1.5, e.z], count: 0.5, radius: 0.7, color: ELEM[cfg.castle].color }); if (e.pose === PI_.stagger && isBoss(e)) fx('shock', { p: [e.x, e.y + TYPES[e.kind].sz + 0.2, e.z], count: 0.5, color: '#ffe26b' }); if (e.kind === 'D' && e.hp < e.max * 0.5) fx('smoke', { p: [e.x, e.y + 3, e.z], count: 0.2 }); }
     if (D.st === 1 && D.ram < RAM_START - 0.2 && Math.abs((ambience.z || 0) - D.ram) > 0.02) { ambience.z = D.ram; if (hyp(me.pos[0], me.pos[2] - D.ram) < 30) { snd('wood', [0, B + 1, D.ram], 0.35, 0.6); fx('dust', { p: [0, B + 0.2, D.ram + 2.6], count: 0.5, radius: 1.6 }); } }
@@ -2817,12 +3118,12 @@
   // Debugging handle (inside the sandbox only): used by the automatic tests
   // ---------------------------------------------------------------------------
   window.__castleWars = {
-    enemies, me, players, keys, CASTLES, TYPES, generate, bfs, cellOf, cellCenter, cellIdx, edgeKey, isMazeCell, N, CS, X0, Z0, Z1, B, KS, WH, GATE_CELL, DIRS, handleEv, buy, startCastle, attack, dodge, drink, fury, throwAxe, setBlocking, spawn, MOVES, blocked, hurtEnemy, quotaW, quotaA, plState, floorAt, hurtBy,
+    enemies, me, players, keys, CASTLES, TYPES, generate, bfs, cellOf, cellCenter, cellIdx, edgeKey, isMazeCell, N, CS, X0, Z0, Z1, B, KS, WH, GATE_CELL, DIRS, handleEv, buy, buyRune, useRune, capOf, hitChain, crowd, nPlayers, champName, traitOf, swordParts, shieldParts, startCastle, attack, dodge, drink, fury, throwAxe, setBlocking, spawn, MOVES, blocked, hurtEnemy, quotaW, quotaA, plState, floorAt, hurtBy,
     get G() { return G; }, get D() { return D; }, get cfg() { return cfg; }, get stage() { return D ? STAGES[D.st] : null; }, get prof() { return prof; }, get targets() { return targets; }, get now() { return now; }, get hud() { return hudKey; }, get shots() { return shots; }, get circles() { return circles; }, get rings() { return rings; }, get orbs() { return orbs; }, get dir() { return dir; },
     skipTo(st) {                                                    // host: jump to a stage
       if (!game.isHost || !D) return;
       if (st >= 1) D.camps.forEach((c) => { c.s = 2; c.hold = 1; });
-      if (st >= 2) { D.bridge = 1; D.gate = 0; D.ram = RAM_GATE; }
+      if (st >= 2) { D.ch = [1, 1]; D.bridge = 1; D.gate = 0; D.ram = RAM_GATE; }
       if (st >= 3) { D.seals = [2, 2, 2]; D.kw = 99; D.ka = 99; D.door = 1; }
       if (st >= 4) D.king = 2;
       for (const e of enemies) e.kind = null;

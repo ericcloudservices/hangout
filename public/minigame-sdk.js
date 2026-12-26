@@ -77,7 +77,7 @@
     leave: function () { post('leave'); },
     /** v2: quick move of MY player (a dodge roll / dash) in world direction (dx, dz), with wall collision. */
     dash: function (dx, dz, distance, duration) { post('dash', { dx: +dx, dz: +dz, distance: +distance, duration: +duration }); },
-    /** v2: movement modifiers for MY player: { speed: 0..2 (1 = normal), frozen: bool, jump: bool }. */
+    /** v2: movement modifiers for MY player: { speed: 0..2 (1 = normal), frozen: bool, jump: bool, jumpPower: 0..2, jumps: 1..3 (2 = double jump) }. */
     setMove: function (opts) { post('setMove', { opts: copyProps(opts) }); },
     /** v2: how often 'tick' fires (5..30 per second, default 10). */
     setTickRate: function (hz) { post('setTickRate', { hz: +hz }); },
@@ -99,6 +99,10 @@
     screen: function (opts) { post('screen', { opts: copyProps(opts) }); },
     /** { mode: 'shoulder' | 'chase', side, up, dist, fov } or null. */
     setCamera: function (spec) { post('setCamera', { spec: spec || null }); },
+    /** May players use the emote wheel (T) in this game? Default: yes while the game's page is hidden or at the side. */
+    setEmotes: function (on) { post('setEmotes', { on: !!on }); },
+    /** Turn MY view towards a point: call it on every tick for as long as it should hold. k = speed 0.01..1 (default 0.2); null stops. */
+    look: function (p, k) { post('look', { p: p || null, k: k }); },
     /** Outfit over a player's avatar on THIS screen, or null to take it off. */
     wear: function (playerId, spec) { post('wear', { playerId: String(playerId), spec: spec || null }); },
     world: {
@@ -187,7 +191,7 @@
     on: game.on, off: game.off, send: game.send, setState: game.setState, teleport: game.teleport,
     setPanel: game.setPanel, toast: game.toast, scoreboard: game.scoreboard, leave: game.leave, end: game.end,
     world: game.world, dash: game.dash, setMove: game.setMove, setTickRate: game.setTickRate, hud: game.hud, anim: game.anim,
-    env: game.env, fx: game.fx, sound: game.sound, music: game.music, screen: game.screen, setCamera: game.setCamera, wear: game.wear,
+    env: game.env, fx: game.fx, sound: game.sound, music: game.music, screen: game.screen, setCamera: game.setCamera, wear: game.wear, setEmotes: game.setEmotes, look: game.look,
   };
 
   if (inGame) {
